@@ -1,6 +1,12 @@
-# Anchor
+<p align="center">
+  <img src="assets/anchor-pixel.svg" alt="Anchor" width="112" height="112" />
+</p>
 
-**Anchor** is an agent-agnostic **MCP Server + Skill bundle** (TypeScript / `npx`) that prevents **context and decision drift** when working with AI coding assistants (Antigravity, Claude Code, Cursor).
+<h1 align="center">Anchor</h1>
+
+<p align="center">
+  An agent-agnostic <strong>MCP Server + Skill bundle</strong> (TypeScript / <code>npx</code>) that prevents <strong>context and decision drift</strong> when working with AI coding assistants (Antigravity, Claude Code, Cursor).
+</p>
 
 ## Why It Exists
 
@@ -17,9 +23,18 @@ AI coding agents forget project conventions, invent conflicting domain terms, an
   1. **Pre-Flight**: Before editing files, the agent calls `get_context(paths)` to pull only the Terms, Decisions, and Invariants relevant to those paths.
   2. **Drift Check**: Before finishing, the agent calls `check_drift(changed_files)` to surface any violated invariants, avoided terms, or conflicting decisions.
 
+## Tech Stack
+
+- **Language**: TypeScript 7 (`strict: true`, ES2022 target, `NodeNext` ESM)
+- **Runtime**: Node.js `>=20`
+- **MCP Server**: `@modelcontextprotocol/sdk` (stdio transport)
+- **Schema Validation**: Zod 4 (`zod`)
+- **Testing**: Vitest 5 (`vitest`)
+- **Core Indexer, Drift Engine & CLI**: Built directly on Node.js standard libraries (`node:fs`, `node:path`) with zero extra runtime dependencies
+
 ## 1–2 Week MVP Scope
 
 1. **Markdown Indexer** (`src/indexer.ts`): Parse `GLOSSARY.md`, `docs/adr/*.md`, and `.anchor/invariants.md` (with optional `paths:` / `scope:` glob tags) into an in-RAM index.
 2. **MCP Server** (`src/server.ts` via `src/index.ts`): Expose `get_context` and `check_drift` tools over stdio.
 3. **Agent Skill** (`skills/anchor/SKILL.md`): Instruct any compatible agent when to run Pre-Flight and Drift Check.
-4. **CLI / `npx anchor`** (`src/cli.ts`): Run `anchor init` (scaffolds starter files) and `anchor check` (runs drift check locally or in CI).
+4. **CLI / `npx anchor`** (`src/cli.ts`, `src/banner.ts`): Run `anchor init` (scaffolds starter files with a pixelated anchor banner) and `anchor check` (runs Drift Check locally or in CI).
