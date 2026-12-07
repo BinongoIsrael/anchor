@@ -27,3 +27,7 @@ _Avoid_: Warmup, context dump
 **Drift Check**:
 The step before completing a task that evaluates changed files against active Terms, Decisions, and Invariants to flag contradictions.
 _Avoid_: Lint, audit, review
+
+**Suppression**:
+An inline `anchor-ignore` comment directive that intentionally exempts a single line from a Drift Check rule.
+_Avoid_: Bypass, override, exception comment
