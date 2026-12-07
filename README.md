@@ -32,6 +32,42 @@ AI coding agents forget project conventions, invent conflicting domain terms, an
 - **Testing**: Vitest 5 (`vitest`)
 - **Core Indexer, Drift Engine & CLI**: Built directly on Node.js standard libraries (`node:fs`, `node:path`) with zero extra runtime dependencies
 
+## Setup
+
+### 1. Build & Link CLI
+```bash
+npm install
+npm run build
+npm link
+```
+Then initialize any repository and run checks:
+```bash
+anchor init
+anchor check
+```
+
+### 2. Register MCP Server
+Add `"anchor"` to your MCP client config (e.g., `~/.gemini/config/mcp_config.json`, Claude Code, or Cursor):
+```json
+{
+  "mcpServers": {
+    "anchor": {
+      "command": "node",
+      "args": ["/absolute/path/to/anchor/dist/index.js"]
+    }
+  }
+}
+```
+
+### 3. Make Pre-Flight & Drift Check Automatic
+Add this snippet to your project's `AGENTS.md` / `CLAUDE.md` or global `GEMINI.md` so AI sessions run Anchor automatically:
+```markdown
+## Anchor
+In repositories containing `GLOSSARY.md`, `docs/adr/`, or `.anchor/invariants.md`:
+1. Before editing files, call Anchor's `get_context` MCP tool with the target file paths.
+2. Before finishing, call Anchor's `check_drift` MCP tool with the changed files and fix any reported issues.
+```
+
 ## 1–2 Week MVP Scope
 
 1. **Markdown Indexer** (`src/indexer.ts`): Parse `GLOSSARY.md`, `docs/adr/*.md`, and `.anchor/invariants.md` (with optional `paths:` / `scope:` glob tags) into an in-RAM index.
