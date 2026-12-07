@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 import type { AnchorIndex, Decision, Invariant, Term } from './types.js';
 
-function toPosix(p: string): string {
+export function toPosix(p: string): string {
   return p.replace(/\\/g, '/');
 }
 

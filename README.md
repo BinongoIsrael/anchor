@@ -9,7 +9,7 @@ AI coding agents forget project conventions, invent conflicting domain terms, an
 ## Core Design
 
 - **Single Source of Truth**: Plain Markdown in your repo (`GLOSSARY.md`, `docs/adr/*.md`, `.anchor/invariants.md` or frontmatter-tagged rules)—git-friendly and human-editable.
-- **Three Domain Concepts**:
+- **Three Core Building Blocks**:
   1. **Term** (`GLOSSARY.md`) — what things are called (and what synonyms to avoid).
   2. **Decision** (`docs/adr/*.md`) — why a hard-to-reverse choice was made.
   3. **Invariant** — a checkable rule stating what must always or never be true.
@@ -19,7 +19,7 @@ AI coding agents forget project conventions, invent conflicting domain terms, an
 
 ## 1–2 Week MVP Scope
 
-1. **Markdown Indexer**: Parse `GLOSSARY.md`, `docs/adr/*.md`, and invariant rules (with optional `paths:` / `scope:` glob tags) into an in-memory index.
+1. **Markdown Indexer**: Parse `GLOSSARY.md`, `docs/adr/*.md`, and invariant rules (with optional `paths:` / `scope:` glob tags) into an in-RAM index.
 2. **MCP Server (`src/index.ts`)**: Expose `get_context`, `check_drift`, and `record_invariant` / `list_anchor` tools over stdio.
 3. **Agent Skill (`skills/anchor/SKILL.md`)**: Instruct any compatible agent when to run Pre-Flight and Drift Check.
 4. **CLI / `npx anchor`**: Quick `anchor init` (scaffolds starter files) and `anchor check` (runs drift check locally or in CI).

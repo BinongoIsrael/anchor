@@ -66,6 +66,19 @@ describe('checkDrift', () => {
     });
   });
 
+  it('does not false-positive when an avoided term is a prefix of another word', async () => {
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(
+      join(root, 'GLOSSARY.md'),
+      `# App\n\n## Language\n\n**Decision**:\nA recorded choice.\n_Avoid_: memo\n`,
+    );
+    writeFileSync(join(root, 'src', 'index.ts'), `export const inMemory = true;\n`);
+
+    const index = await loadAnchor(root);
+    const issues = await checkDrift(root, index, ['src/index.ts']);
+    expect(issues).toHaveLength(0);
+  });
+
   it('supports regex patterns in forbid rules', async () => {
     mkdirSync(join(root, '.anchor'), { recursive: true });
     mkdirSync(join(root, 'src'), { recursive: true });

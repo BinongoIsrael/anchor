@@ -1,26 +1,47 @@
 import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { matchesGlob } from './indexer.js';
+import { matchesGlob, toPosix } from './indexer.js';
 import type { AnchorIndex, DriftIssue } from './types.js';
 
 const IGNORED_DIRS = new Set(['node_modules', 'dist', '.git', '.anchor']);
-const SKIP_GLOSSARY_CHECK_PATTERNS = ['GLOSSARY.md', '**/GLOSSARY.md', 'docs/adr/**', '.anchor/**'];
-
-function toPosix(p: string): string {
-  return p.replace(/\\/g, '/');
-}
+const IGNORED_FILES = new Set(['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb']);
+const SKIP_GLOSSARY_CHECK_PATTERNS = [
+  'GLOSSARY.md',
+  '**/GLOSSARY.md',
+  'docs/adr/**',
+  '.anchor/**',
+  'tests/**',
+  'test/**',
+  '**/*.test.*',
+  '**/*.spec.*',
+];
 
 function escapeRegex(literal: string): string {
   return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function buildAvoidedTermRegex(term: string): RegExp {
-  const escaped = escapeRegex(term);
-  return new RegExp(
-    `(?:^|[^a-zA-Z0-9]|(?<=[a-z])(?=[A-Z]))${escaped}(?=$|[^a-zA-Z0-9]|[A-Z])`,
-    'i',
-  );
+function tokenizeLine(line: string): Set<string> {
+  const tokens = new Set<string>();
+  const rawWords = line.split(/[^a-zA-Z0-9]+/).filter(Boolean);
+  for (const word of rawWords) {
+    tokens.add(word.toLowerCase());
+    const parts = word.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(' ');
+    for (const part of parts) {
+      if (part) tokens.add(part.toLowerCase());
+    }
+  }
+  return tokens;
+}
+
+function lineContainsAvoidedTerm(line: string, avoided: string): boolean {
+  const trimmed = avoided.trim();
+  if (!trimmed) return false;
+  if (/\s/.test(trimmed)) {
+    const phrase = trimmed.split(/\s+/).map(escapeRegex).join('\\s+');
+    return new RegExp(`\\b${phrase}\\b`, 'i').test(line);
+  }
+  return tokenizeLine(line).has(trimmed.toLowerCase());
 }
 
 function compilePattern(raw: string): RegExp {
@@ -48,7 +69,7 @@ export async function discoverRepoFiles(rootDir: string, currentDir = rootDir): 
   const files: string[] = [];
 
   for (const entry of entries) {
-    if (IGNORED_DIRS.has(entry.name)) continue;
+    if (IGNORED_DIRS.has(entry.name) || IGNORED_FILES.has(entry.name)) continue;
     const full = join(currentDir, entry.name);
     if (entry.isDirectory()) {
       files.push(...(await discoverRepoFiles(rootDir, full)));
@@ -117,13 +138,12 @@ export async function checkDrift(
       if (!term.paths.some((pat) => matchesGlob(file, pat))) continue;
 
       for (const avoided of term.avoid) {
-        const wordPattern = buildAvoidedTermRegex(avoided);
-        const line = findLineNumber(lines, wordPattern);
-        if (line !== undefined) {
+        const lineIndex = lines.findIndex((l) => lineContainsAvoidedTerm(l, avoided));
+        if (lineIndex !== -1) {
           issues.push({
             kind: 'avoided-term',
             file,
-            line,
+            line: lineIndex + 1,
             rule: term.name,
             message: `Avoided term "${avoided}" found; use "${term.name}" instead.`,
             source: term.source,
