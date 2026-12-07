@@ -102,9 +102,45 @@ function compilePattern(raw: string, ruleName: string): RegExp {
   return new RegExp(escapeRegex(raw));
 }
 
-function findLineNumber(lines: string[], pattern: RegExp): number | undefined {
+function matchesSuppressionDirective(line: string, directive: 'anchor-ignore' | 'anchor-ignore-next-line', ruleName: string): boolean {
+  const pattern =
+    directive === 'anchor-ignore-next-line'
+      ? /\banchor-ignore-next-line(?:\s*:\s*([^\r\n]+))?/i
+      : /\banchor-ignore(?!-next-line)(?:\s*:\s*([^\r\n]+))?/i;
+
+  const match = line.match(pattern);
+  if (!match) return false;
+  if (!match[1]) return true;
+
+  const cleaned = match[1].replace(/\s*(?:\*\/|-->)\s*$/, '').trim();
+  if (!cleaned) return true;
+
+  const targets = cleaned
+    .split(',')
+    .map((t) => t.trim().toLowerCase())
+    .filter(Boolean);
+  return targets.includes(ruleName.toLowerCase());
+}
+
+function isLineSuppressed(lines: string[], lineIndex: number, ruleName: string): boolean {
+  if (matchesSuppressionDirective(lines[lineIndex], 'anchor-ignore', ruleName)) {
+    return true;
+  }
+  if (lineIndex > 0 && matchesSuppressionDirective(lines[lineIndex - 1], 'anchor-ignore-next-line', ruleName)) {
+    return true;
+  }
+  return false;
+}
+
+function findUnsuppressedLine(
+  lines: string[],
+  ruleName: string,
+  predicate: (line: string) => boolean,
+): number | undefined {
   for (let i = 0; i < lines.length; i++) {
-    if (pattern.test(lines[i])) return i + 1;
+    if (predicate(lines[i]) && !isLineSuppressed(lines, i, ruleName)) {
+      return i + 1;
+    }
   }
   return undefined;
 }
@@ -191,10 +227,11 @@ export async function checkDrift(
       if (!inv.paths.some((pat) => matchesGlob(file, pat))) continue;
 
       for (const { raw, regex } of forbid) {
-        const line = findLineNumber(lines, regex);
+        const line = findUnsuppressedLine(lines, inv.name, (l) => regex.test(l));
         if (line !== undefined) {
           issues.push({
             kind: 'forbidden-pattern',
+            severity: inv.severity,
             file,
             line,
             rule: inv.name,
@@ -208,6 +245,7 @@ export async function checkDrift(
         if (!regex.test(content)) {
           issues.push({
             kind: 'missing-required-pattern',
+            severity: inv.severity,
             file,
             rule: inv.name,
             message: `Missing required pattern "${raw}". ${inv.reason}`.trim(),
@@ -221,12 +259,13 @@ export async function checkDrift(
 
     for (const entry of compiledTerms) {
       if (!entry.paths.some((pat) => matchesGlob(file, pat))) continue;
-      const lineIndex = lines.findIndex((l) => lineContainsCompiledTerm(l, entry));
-      if (lineIndex !== -1) {
+      const line = findUnsuppressedLine(lines, entry.termName, (l) => lineContainsCompiledTerm(l, entry));
+      if (line !== undefined) {
         issues.push({
           kind: 'avoided-term',
+          severity: 'error',
           file,
-          line: lineIndex + 1,
+          line,
           rule: entry.termName,
           message: `Avoided term "${entry.avoided}" found; use "${entry.termName}" instead.`,
           source: entry.source,

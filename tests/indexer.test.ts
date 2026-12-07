@@ -97,13 +97,26 @@ describe('loadAnchor', () => {
       paths: ['src/ui/**'],
       forbid: ['../db', 'prisma.'],
       require: [],
+      severity: 'error',
       reason: 'UI must call service hooks.',
     });
     expect(index.invariants[1]).toMatchObject({
       name: 'Require Zod in API',
       paths: ['src/api/**'],
       require: ['z.object('],
+      severity: 'error',
     });
+  });
+
+  it('parses optional severity field on invariants', async () => {
+    mkdirSync(join(root, '.anchor'), { recursive: true });
+    writeFileSync(
+      join(root, '.anchor', 'invariants.md'),
+      `## Soft rule\n- **paths**: \`src/**\`\n- **severity**: warn\n- **forbid**: \`TODO\`\n- **reason**: Avoid lingering TODOs.\n`,
+    );
+
+    const index = await loadAnchor(root);
+    expect(index.invariants[0].severity).toBe('warn');
   });
 
   it('filters context by target paths via queryAnchor', async () => {

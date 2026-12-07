@@ -64,6 +64,14 @@ export async function runCheck(rootDir: string, files: string[]): Promise<DriftI
 }
 
 /**
+ * Determine whether Drift Check should exit with a non-zero status code.
+ */
+export function shouldFailCheck(issues: DriftIssue[], strict = false): boolean {
+  if (strict) return issues.length > 0;
+  return issues.some((issue) => issue.severity === 'error');
+}
+
+/**
  * Format drift issues for terminal output.
  */
 export function formatIssues(issues: DriftIssue[]): string {
@@ -73,8 +81,9 @@ export function formatIssues(issues: DriftIssue[]): string {
 
   return issues
     .map((issue) => {
+      const level = issue.severity === 'warn' ? 'WARN' : 'ERROR';
       const loc = issue.line ? `${issue.file}:${issue.line}` : issue.file;
-      return `[${issue.kind}] ${loc} (${issue.rule}) - ${issue.message}`;
+      return `[${level}][${issue.kind}] ${loc} (${issue.rule}) - ${issue.message}`;
     })
     .join('\n');
 }

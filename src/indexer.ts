@@ -180,6 +180,7 @@ export function parseInvariants(content: string, source: string): Invariant[] {
     const paths: string[] = [];
     const forbid: string[] = [];
     const require: string[] = [];
+    let severity: 'error' | 'warn' = 'error';
     let reason = '';
 
     for (const line of body.split(/\r?\n/)) {
@@ -191,7 +192,11 @@ export function parseInvariants(content: string, source: string): Invariant[] {
       if (key === 'paths' || key === 'scope') paths.push(...splitBacktickList(val));
       else if (key === 'forbid') forbid.push(...splitBacktickList(val));
       else if (key === 'require') require.push(...splitBacktickList(val));
-      else if (key === 'reason') reason = val;
+      else if (key === 'severity') {
+        const normalized = stripQuotes(val).toLowerCase();
+        if (normalized === 'warn' || normalized === 'warning') severity = 'warn';
+        else if (normalized === 'error') severity = 'error';
+      } else if (key === 'reason') reason = val;
     }
 
     if (forbid.length > 0 || require.length > 0) {
@@ -200,6 +205,7 @@ export function parseInvariants(content: string, source: string): Invariant[] {
         paths: paths.length > 0 ? paths : ['**/*'],
         forbid,
         require,
+        severity,
         reason,
         source: toPosix(source),
       });

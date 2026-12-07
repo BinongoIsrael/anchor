@@ -94,6 +94,38 @@ describe('checkDrift', () => {
     expect(issues.map((i) => i.rule)).toEqual(['Decision', 'Anchor']);
   });
 
+  it('supports inline anchor-ignore and anchor-ignore-next-line with optional rule targeting', async () => {
+    mkdirSync(join(root, '.anchor'), { recursive: true });
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(
+      join(root, '.anchor', 'invariants.md'),
+      `## No console.log\n- **paths**: \`src/**\`\n- **severity**: warn\n- **forbid**: \`/console\\.log\\(/\`\n- **reason**: Use logger.\n\n## No eval\n- **paths**: \`src/**\`\n- **forbid**: \`eval(\`\n- **reason**: Never use eval.\n`,
+    );
+    writeFileSync(
+      join(root, 'src', 'sample.ts'),
+      [
+        `console.log('ignored blanket'); // anchor-ignore`,
+        `// anchor-ignore-next-line: No console.log`,
+        `console.log('ignored targeted'); eval('still caught');`,
+        `console.log('caught on line 4');`,
+      ].join('\n'),
+    );
+
+    const index = await loadAnchor(root);
+    const issues = await checkDrift(root, index, ['src/sample.ts']);
+    expect(issues).toHaveLength(2);
+    expect(issues[0]).toMatchObject({
+      rule: 'No console.log',
+      severity: 'warn',
+      line: 4,
+    });
+    expect(issues[1]).toMatchObject({
+      rule: 'No eval',
+      severity: 'error',
+      line: 3,
+    });
+  });
+
   it('supports regex patterns in forbid rules', async () => {
     mkdirSync(join(root, '.anchor'), { recursive: true });
     mkdirSync(join(root, 'src'), { recursive: true });

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { initRepo, runCheck, formatIssues } from '../src/cli.js';
+import { initRepo, runCheck, formatIssues, shouldFailCheck } from '../src/cli.js';
 import { ANCHOR_PIXEL_GRID, renderPixelAnchor } from '../src/banner.js';
 import { createAnchorServer } from '../src/server.js';
 
@@ -35,7 +35,25 @@ describe('CLI helpers & MCP server', () => {
 
     const issues = await runCheck(root, []);
     expect(issues).toHaveLength(1);
-    expect(formatIssues(issues)).toContain('[forbidden-pattern] src/bad.ts:1');
+    expect(formatIssues(issues)).toContain('[ERROR][forbidden-pattern] src/bad.ts:1');
+    expect(shouldFailCheck(issues, false)).toBe(true);
+  });
+
+  it('shouldFailCheck exits 0 for warn unless strict mode is enabled', () => {
+    const warnOnly = [
+      {
+        kind: 'forbidden-pattern' as const,
+        severity: 'warn' as const,
+        file: 'src/a.ts',
+        line: 1,
+        rule: 'Soft rule',
+        message: 'warn msg',
+        source: '.anchor/invariants.md',
+      },
+    ];
+    expect(shouldFailCheck(warnOnly, false)).toBe(false);
+    expect(shouldFailCheck(warnOnly, true)).toBe(true);
+    expect(formatIssues(warnOnly)).toContain('[WARN][forbidden-pattern]');
   });
 
   it('serves get_context and check_drift over MCP and returns isError on missing rootDir', async () => {

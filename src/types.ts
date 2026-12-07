@@ -1,3 +1,5 @@
+export type Severity = 'error' | 'warn';
+
 export interface Term {
   name: string;
   definition: string;
@@ -20,6 +22,7 @@ export interface Invariant {
   paths: string[];
   forbid: string[];
   require: string[];
+  severity: Severity;
   reason: string;
   source: string;
 }
@@ -31,7 +34,8 @@ export interface AnchorIndex {
 }
 
 export interface DriftIssue {
-  kind: 'avoided-term' | 'forbidden-pattern' | 'missing-required-pattern';
+  kind: 'avoided-term' | 'forbidden-pattern' | 'missing-required-pattern' | 'stale-scope';
+  severity: Severity;
   file: string;
   line?: number;
   rule: string;
