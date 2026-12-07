@@ -1,16 +1,27 @@
 {
-  "name": "anchor",
-  "version": "0.1.0",
+  "name": "@binongoisrael/anchor",
+  "version": "0.2.0",
   "description": "MCP Server and Skill bundle that prevents AI coding agent context and decision drift.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BinongoIsrael/anchor.git"
+  },
   "type": "module",
   "bin": {
     "anchor": "./dist/index.js"
   },
+  "files": [
+    "dist",
+    "skills",
+    "README.md"
+  ],
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run typecheck && npm run build && npm test"
   },
   "engines": {
     "node": ">=20.0.0"

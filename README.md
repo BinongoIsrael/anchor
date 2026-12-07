@@ -9,6 +9,7 @@
 [![MCP SDK](https://img.shields.io/badge/MCP-SDK_1.32-111111?style=flat&logo=modelcontextprotocol&logoColor=white)](https://modelcontextprotocol.io/)
 [![Zod](https://img.shields.io/badge/Zod-4.6-3E67B1?style=flat&logo=zod&logoColor=white)](https://zod.dev/)
 [![Vitest](https://img.shields.io/badge/Vitest-5.1-6E9F18?style=flat&logo=vitest&logoColor=white)](https://vitest.dev/)
+[![GitHub Actions](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?style=flat&logo=githubactions&logoColor=white)](https://github.com/BinongoIsrael/anchor/actions)
 [![Agent-Agnostic](https://img.shields.io/badge/Agents-Antigravity_%7C_Claude_%7C_Cursor-6C47FF?style=flat)](https://modelcontextprotocol.io/)
 
 An agent-agnostic **MCP Server, CLI, and Skill bundle** that prevents **context and decision drift** across AI-assisted coding sessions.
@@ -34,14 +35,16 @@ AI coding agents forget project conventions, invent conflicting domain terms, an
 
 ## 🚀 Setup
 
-### 1. Build & Link CLI
+### 1. Run via `npx` or Build & Link Locally
+```bash
+npx @binongoisrael/anchor init
+npx @binongoisrael/anchor check
+```
+Or from source:
 ```bash
 npm install
 npm run build
 npm link
-```
-Then initialize any repository and run checks:
-```bash
 anchor init
 anchor check
 ```
