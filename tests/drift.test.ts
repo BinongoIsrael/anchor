@@ -1,0 +1,95 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { loadAnchor } from '../src/indexer.js';
+import { checkDrift, discoverRepoFiles } from '../src/drift.js';
+
+describe('checkDrift', () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'anchor-drift-'));
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('flags forbidden patterns and missing required patterns with line numbers', async () => {
+    mkdirSync(join(root, '.anchor'), { recursive: true });
+    mkdirSync(join(root, 'src', 'ui'), { recursive: true });
+    mkdirSync(join(root, 'src', 'api'), { recursive: true });
+
+    writeFileSync(
+      join(root, '.anchor', 'invariants.md'),
+      `## No DB in UI\n- **paths**: \`src/ui/**\`\n- **forbid**: \`../db\`\n- **reason**: Use service hooks.\n\n## Validate API\n- **paths**: \`src/api/**\`\n- **require**: \`z.object(\`\n- **reason**: Validate all inputs.\n`,
+    );
+
+    writeFileSync(join(root, 'src', 'ui', 'Panel.tsx'), `import { db } from '../db';\nexport const Panel = () => null;\n`);
+    writeFileSync(join(root, 'src', 'api', 'users.ts'), `export function createUser(body: unknown) { return body; }\n`);
+
+    const index = await loadAnchor(root);
+    const issues = await checkDrift(root, index, ['src/ui/Panel.tsx', 'src/api/users.ts']);
+
+    expect(issues).toHaveLength(2);
+    expect(issues[0]).toMatchObject({
+      kind: 'forbidden-pattern',
+      file: 'src/ui/Panel.tsx',
+      line: 1,
+      rule: 'No DB in UI',
+    });
+    expect(issues[1]).toMatchObject({
+      kind: 'missing-required-pattern',
+      file: 'src/api/users.ts',
+      rule: 'Validate API',
+    });
+  });
+
+  it('flags _Avoid_ glossary terms in code while skipping GLOSSARY.md itself', async () => {
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(
+      join(root, 'GLOSSARY.md'),
+      `# App\n\n## Language\n\n**Anchor**:\nThe canonical rule set.\n_Avoid_: Brain, memory\n`,
+    );
+    writeFileSync(join(root, 'src', 'agent.ts'), `export const anchorRules = [];\nexport const getMemory = () => [];\n`);
+
+    const index = await loadAnchor(root);
+    const issues = await checkDrift(root, index, ['GLOSSARY.md', 'src/agent.ts']);
+
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({
+      kind: 'avoided-term',
+      file: 'src/agent.ts',
+      line: 2,
+      rule: 'Anchor',
+    });
+  });
+
+  it('supports regex patterns in forbid rules', async () => {
+    mkdirSync(join(root, '.anchor'), { recursive: true });
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(
+      join(root, '.anchor', 'invariants.md'),
+      `## No console.log\n- **paths**: \`src/**/*.ts\`\n- **forbid**: \`/console\\.log\\(/\`\n- **reason**: Use structured logger.\n`,
+    );
+    writeFileSync(join(root, 'src', 'app.ts'), `console.log('hi');\n`);
+
+    const index = await loadAnchor(root);
+    const issues = await checkDrift(root, index, ['src/app.ts']);
+    expect(issues).toHaveLength(1);
+    expect(issues[0].kind).toBe('forbidden-pattern');
+  });
+
+  it('discovers repo files while ignoring node_modules, dist, and .git', async () => {
+    mkdirSync(join(root, 'src'), { recursive: true });
+    mkdirSync(join(root, 'node_modules', 'pkg'), { recursive: true });
+    mkdirSync(join(root, 'dist'), { recursive: true });
+    writeFileSync(join(root, 'src', 'index.ts'), 'export {};');
+    writeFileSync(join(root, 'node_modules', 'pkg', 'a.js'), '');
+    writeFileSync(join(root, 'dist', 'index.js'), '');
+
+    const files = await discoverRepoFiles(root);
+    expect(files).toEqual(['src/index.ts']);
+  });
+});
