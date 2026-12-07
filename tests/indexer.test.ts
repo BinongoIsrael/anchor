@@ -1,0 +1,104 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { loadAnchor, queryAnchor, matchesGlob } from '../src/indexer.js';
+
+describe('matchesGlob', () => {
+  it('matches wildcard and double-star globs', () => {
+    expect(matchesGlob('src/api/users.ts', 'src/api/**')).toBe(true);
+    expect(matchesGlob('src/ui/Button.tsx', 'src/api/**')).toBe(false);
+    expect(matchesGlob('src/api/v1/users.ts', 'src/**/*.ts')).toBe(true);
+    expect(matchesGlob('README.md', '**/*')).toBe(true);
+  });
+
+  it('normalizes Windows backslashes', () => {
+    expect(matchesGlob('src\\api\\users.ts', 'src/api/**')).toBe(true);
+  });
+});
+
+describe('loadAnchor', () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'anchor-test-'));
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('parses GLOSSARY.md terms and _Avoid_ synonyms', async () => {
+    writeFileSync(
+      join(root, 'GLOSSARY.md'),
+      `# App\n\n## Language\n\n**Anchor**:\nThe authoritative set of rules.\n_Avoid_: Brain, memory\n\n**Invariant**:\nA checkable rule.\n_Avoid_: Guideline\n`,
+    );
+
+    const index = await loadAnchor(root);
+    expect(index.terms).toHaveLength(2);
+    expect(index.terms[0]).toMatchObject({
+      name: 'Anchor',
+      definition: 'The authoritative set of rules.',
+      avoid: ['Brain', 'memory'],
+      source: 'GLOSSARY.md',
+    });
+    expect(index.terms[1]).toMatchObject({
+      name: 'Invariant',
+      avoid: ['Guideline'],
+    });
+  });
+
+  it('parses docs/adr/*.md decisions with optional frontmatter paths', async () => {
+    mkdirSync(join(root, 'docs', 'adr'), { recursive: true });
+    writeFileSync(
+      join(root, 'docs', 'adr', '0001-use-zod.md'),
+      `---\nstatus: Accepted\npaths: src/api/**, src/schemas/**\n---\n# Use Zod for Runtime Validation\n\n## Decision\n\nAll API boundaries must validate payloads with Zod.\n`,
+    );
+
+    const index = await loadAnchor(root);
+    expect(index.decisions).toHaveLength(1);
+    expect(index.decisions[0]).toMatchObject({
+      id: '0001-use-zod',
+      title: 'Use Zod for Runtime Validation',
+      status: 'Accepted',
+      paths: ['src/api/**', 'src/schemas/**'],
+      source: 'docs/adr/0001-use-zod.md',
+    });
+    expect(index.decisions[0].summary).toContain('validate payloads with Zod');
+  });
+
+  it('parses .anchor/invariants.md rules', async () => {
+    mkdirSync(join(root, '.anchor'), { recursive: true });
+    writeFileSync(
+      join(root, '.anchor', 'invariants.md'),
+      `# Invariants\n\n## No direct DB in UI\n- **paths**: \`src/ui/**\`\n- **forbid**: \`../db\`, \`prisma.\`\n- **reason**: UI must call service hooks.\n\n## Require Zod in API\n- **paths**: \`src/api/**\`\n- **require**: \`z.object(\`\n- **reason**: Validate all inputs.\n`,
+    );
+
+    const index = await loadAnchor(root);
+    expect(index.invariants).toHaveLength(2);
+    expect(index.invariants[0]).toMatchObject({
+      name: 'No direct DB in UI',
+      paths: ['src/ui/**'],
+      forbid: ['../db', 'prisma.'],
+      require: [],
+      reason: 'UI must call service hooks.',
+    });
+    expect(index.invariants[1]).toMatchObject({
+      name: 'Require Zod in API',
+      paths: ['src/api/**'],
+      require: ['z.object('],
+    });
+  });
+
+  it('filters context by target paths via queryAnchor', async () => {
+    mkdirSync(join(root, '.anchor'), { recursive: true });
+    writeFileSync(
+      join(root, '.anchor', 'invariants.md'),
+      `## UI rule\n- **paths**: \`src/ui/**\`\n- **forbid**: \`prisma.\`\n- **reason**: No DB in UI.\n\n## API rule\n- **paths**: \`src/api/**\`\n- **require**: \`z.object(\`\n- **reason**: Validate inputs.\n`,
+    );
+
+    const index = await loadAnchor(root);
+    const filtered = queryAnchor(index, ['src/ui/Card.tsx']);
+    expect(filtered.invariants.map((i) => i.name)).toEqual(['UI rule']);
+  });
+});
