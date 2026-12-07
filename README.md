@@ -37,8 +37,8 @@ AI coding agents forget project conventions, invent conflicting domain terms, an
 
 ### 1. Run via `npx` or Build & Link Locally
 ```bash
-npx @binongoisrael/anchor init
-npx @binongoisrael/anchor check
+npx @saksia/anchor init
+npx @saksia/anchor check
 ```
 Or from source:
 ```bash

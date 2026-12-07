@@ -1,5 +1,5 @@
 {
-  "name": "@binongoisrael/anchor",
+  "name": "@saksia/anchor",
   "version": "0.2.0",
   "description": "MCP Server and Skill bundle that prevents AI coding agent context and decision drift.",
   "license": "MIT",
