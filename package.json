@@ -1,0 +1,16 @@
+{
+  "name": "anchor",
+  "version": "0.1.0",
+  "description": "MCP Server and Skill bundle that prevents AI coding agent context and decision drift.",
+  "type": "module",
+  "bin": {
+    "anchor": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
