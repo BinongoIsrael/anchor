@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { checkDrift, discoverRepoFiles } from './drift.js';
+import { checkDrift, checkStaleScopes, discoverRepoFiles } from './drift.js';
 import { loadAnchor } from './indexer.js';
 import type { DriftIssue } from './types.js';
 
@@ -59,8 +59,13 @@ export async function initRepo(rootDir: string): Promise<string[]> {
  */
 export async function runCheck(rootDir: string, files: string[]): Promise<DriftIssue[]> {
   const index = await loadAnchor(rootDir);
-  const targets = files.length > 0 ? files : await discoverRepoFiles(rootDir);
-  return checkDrift(rootDir, index, targets);
+  if (files.length > 0) {
+    return checkDrift(rootDir, index, files);
+  }
+  const repoFiles = await discoverRepoFiles(rootDir);
+  const driftIssues = await checkDrift(rootDir, index, repoFiles);
+  const staleIssues = checkStaleScopes(index, repoFiles);
+  return [...driftIssues, ...staleIssues];
 }
 
 /**

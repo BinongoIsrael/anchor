@@ -130,4 +130,24 @@ describe('loadAnchor', () => {
     const filtered = queryAnchor(index, ['src/ui/Card.tsx']);
     expect(filtered.invariants.map((i) => i.name)).toEqual(['UI rule']);
   });
+
+  it('excludes Deprecated and Superseded Decisions from queryAnchor by default', async () => {
+    mkdirSync(join(root, 'docs', 'adr'), { recursive: true });
+    writeFileSync(
+      join(root, 'docs', 'adr', '0001-old.md'),
+      `---\nstatus: Deprecated\n---\n# Old Approach\n`,
+    );
+    writeFileSync(
+      join(root, 'docs', 'adr', '0002-replaced.md'),
+      `---\nstatus: Superseded by ADR-0003\n---\n# Replaced Approach\n`,
+    );
+    writeFileSync(
+      join(root, 'docs', 'adr', '0003-current.md'),
+      `---\nstatus: Accepted\n---\n# Current Approach\n`,
+    );
+
+    const index = await loadAnchor(root);
+    expect(queryAnchor(index, []).decisions.map((d) => d.id)).toEqual(['0003-current']);
+    expect(queryAnchor(index, [], { includeRetired: true }).decisions).toHaveLength(3);
+  });
 });

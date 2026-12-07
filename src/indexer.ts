@@ -260,12 +260,27 @@ export async function loadAnchor(rootDir: string): Promise<AnchorIndex> {
 }
 
 /**
+ * Return true if an ADR status indicates it is no longer active.
+ */
+export function isRetiredDecision(status: string): boolean {
+  return /^(?:deprecated|superseded)\b/i.test(status.trim());
+}
+
+/**
  * Filter an AnchorIndex to items relevant to the given file paths.
  */
-export function queryAnchor(index: AnchorIndex, targetPaths: string[]): AnchorIndex {
+export function queryAnchor(
+  index: AnchorIndex,
+  targetPaths: string[],
+  options: { includeRetired?: boolean } = {},
+): AnchorIndex {
   return {
     terms: index.terms.filter((t) => matchesAnyGlob(targetPaths, t.paths)),
-    decisions: index.decisions.filter((d) => matchesAnyGlob(targetPaths, d.paths)),
+    decisions: index.decisions.filter(
+      (d) =>
+        (options.includeRetired || !isRetiredDecision(d.status)) &&
+        matchesAnyGlob(targetPaths, d.paths),
+    ),
     invariants: index.invariants.filter((i) => matchesAnyGlob(targetPaths, i.paths)),
   };
 }

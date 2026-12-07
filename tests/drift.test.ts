@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadAnchor } from '../src/indexer.js';
-import { checkDrift, discoverRepoFiles } from '../src/drift.js';
+import { checkDrift, checkStaleScopes, discoverRepoFiles } from '../src/drift.js';
 
 describe('checkDrift', () => {
   let root: string;
@@ -151,5 +151,31 @@ describe('checkDrift', () => {
 
     const files = await discoverRepoFiles(root);
     expect(files).toEqual(['src/index.ts']);
+  });
+
+  it('warns when an ADR or Invariant paths glob matches zero files', async () => {
+    mkdirSync(join(root, '.anchor'), { recursive: true });
+    mkdirSync(join(root, 'docs', 'adr'), { recursive: true });
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(join(root, 'src', 'app.ts'), 'export const ok = true;\n');
+    writeFileSync(
+      join(root, '.anchor', 'invariants.md'),
+      `## Legacy rule\n- **paths**: \`src/legacy/**\`\n- **forbid**: \`foo\`\n- **reason**: Old folder.\n`,
+    );
+    writeFileSync(
+      join(root, 'docs', 'adr', '0001-renamed.md'),
+      `---\nstatus: Accepted\npaths: src/missing/**\n---\n# Renamed Module\n`,
+    );
+    writeFileSync(
+      join(root, 'docs', 'adr', '0002-retired.md'),
+      `---\nstatus: Deprecated\npaths: src/gone/**\n---\n# Retired Module\n`,
+    );
+
+    const index = await loadAnchor(root);
+    const repoFiles = await discoverRepoFiles(root);
+    const stale = checkStaleScopes(index, repoFiles);
+    expect(stale).toHaveLength(2);
+    expect(stale.every((i) => i.kind === 'stale-scope' && i.severity === 'warn')).toBe(true);
+    expect(stale.map((i) => i.rule)).toEqual(['Renamed Module', 'Legacy rule']);
   });
 });

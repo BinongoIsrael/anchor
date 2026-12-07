@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
-import { matchesGlob, normalizeRelPath, toPosix } from './indexer.js';
+import { isRetiredDecision, matchesGlob, normalizeRelPath, toPosix } from './indexer.js';
 import type { AnchorIndex, DriftIssue } from './types.js';
 
 const IGNORED_DIRS = new Set(['node_modules', 'dist', '.git', '.anchor']);
@@ -269,6 +269,52 @@ export async function checkDrift(
           rule: entry.termName,
           message: `Avoided term "${entry.avoided}" found; use "${entry.termName}" instead.`,
           source: entry.source,
+        });
+      }
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * Warn when an active Decision or Invariant declares a paths glob that matches zero repo files.
+ */
+export function checkStaleScopes(index: AnchorIndex, repoFiles: string[]): DriftIssue[] {
+  const issues: DriftIssue[] = [];
+  const isUniversal = (pat: string) => {
+    const norm = normalizeRelPath(pat);
+    return norm === '**/*' || norm === '**';
+  };
+
+  for (const decision of index.decisions) {
+    if (isRetiredDecision(decision.status)) continue;
+    for (const pat of decision.paths) {
+      if (isUniversal(pat)) continue;
+      if (!repoFiles.some((f) => matchesGlob(f, pat))) {
+        issues.push({
+          kind: 'stale-scope',
+          severity: 'warn',
+          file: decision.source,
+          rule: decision.title,
+          message: `Scope pattern "${pat}" matches 0 files in the repository.`,
+          source: decision.source,
+        });
+      }
+    }
+  }
+
+  for (const inv of index.invariants) {
+    for (const pat of inv.paths) {
+      if (isUniversal(pat)) continue;
+      if (!repoFiles.some((f) => matchesGlob(f, pat))) {
+        issues.push({
+          kind: 'stale-scope',
+          severity: 'warn',
+          file: inv.source,
+          rule: inv.name,
+          message: `Scope pattern "${pat}" matches 0 files in the repository.`,
+          source: inv.source,
         });
       }
     }
