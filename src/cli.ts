@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { checkDrift, checkStaleScopes, discoverRepoFiles } from './drift.js';
+import { getGitChangedFiles, type CheckMode } from './git.js';
 import { loadAnchor } from './indexer.js';
 import type { DriftIssue } from './types.js';
 
@@ -54,14 +55,71 @@ export async function initRepo(rootDir: string): Promise<string[]> {
   return created;
 }
 
+export interface CheckOptions {
+  mode?: CheckMode;
+  baseRef?: string;
+}
+
+export interface ParsedCheckArgs {
+  strict: boolean;
+  mode: CheckMode;
+  baseRef?: string;
+  files: string[];
+}
+
 /**
- * Run a drift check against specific files or the whole repository.
+ * Parse CLI arguments for `anchor check`.
  */
-export async function runCheck(rootDir: string, files: string[]): Promise<DriftIssue[]> {
+export function parseCheckArgs(args: string[]): ParsedCheckArgs {
+  let strict = false;
+  let mode: CheckMode = 'all';
+  let baseRef: string | undefined;
+  const files: string[] = [];
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--strict') {
+      strict = true;
+    } else if (arg === '--staged') {
+      mode = 'staged';
+    } else if (arg === '--diff') {
+      mode = 'diff';
+      const next = args[i + 1];
+      if (next && !next.startsWith('-')) {
+        baseRef = next;
+        i += 1;
+      }
+    } else if (arg.startsWith('--diff=')) {
+      mode = 'diff';
+      baseRef = arg.slice('--diff='.length) || undefined;
+    } else {
+      files.push(arg);
+    }
+  }
+
+  return { strict, mode, baseRef, files };
+}
+
+/**
+ * Run a drift check against specific files, git-changed files, or the whole repository.
+ */
+export async function runCheck(
+  rootDir: string,
+  files: string[],
+  options: CheckOptions = {},
+): Promise<DriftIssue[]> {
   const index = await loadAnchor(rootDir);
   if (files.length > 0) {
     return checkDrift(rootDir, index, files);
   }
+
+  const mode = options.mode ?? 'all';
+  if (mode === 'staged' || mode === 'diff') {
+    const changed = await getGitChangedFiles(rootDir, mode, options.baseRef);
+    if (changed.length === 0) return [];
+    return checkDrift(rootDir, index, changed);
+  }
+
   const repoFiles = await discoverRepoFiles(rootDir);
   const driftIssues = await checkDrift(rootDir, index, repoFiles);
   const staleIssues = checkStaleScopes(index, repoFiles);

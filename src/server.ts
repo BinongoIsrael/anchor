@@ -70,18 +70,26 @@ export function createAnchorServer(defaultRoot = process.cwd()): McpServer {
         files: z
           .array(z.string())
           .default([])
-          .describe('Relative file paths to check. If empty, checks all repository files.'),
+          .describe('Relative file paths to check. If empty, uses mode ("all", "staged", or "diff").'),
+        mode: z
+          .enum(['all', 'staged', 'diff'])
+          .default('all')
+          .describe('Scope when files is empty: whole repo ("all"), git staged ("staged"), or git diff ("diff").'),
+        baseRef: z
+          .string()
+          .optional()
+          .describe('Optional git ref for mode="diff" (defaults to HEAD).'),
         rootDir: z
           .string()
           .optional()
           .describe('Repository root directory (defaults to current working directory).'),
       },
     },
-    async ({ files, rootDir }) => {
+    async ({ files, mode, baseRef, rootDir }) => {
       try {
         const root = rootDir ?? defaultRoot;
         assertRootExists(root);
-        const issues = await runCheck(root, files);
+        const issues = await runCheck(root, files, { mode, baseRef });
 
         return {
           content: [

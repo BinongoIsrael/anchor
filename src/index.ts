@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { renderPixelAnchor } from './banner.js';
-import { formatIssues, initRepo, runCheck, shouldFailCheck } from './cli.js';
+import { formatIssues, initRepo, parseCheckArgs, runCheck, shouldFailCheck } from './cli.js';
 import { createAnchorServer } from './server.js';
 
 async function main(): Promise<void> {
@@ -20,17 +20,19 @@ async function main(): Promise<void> {
   }
 
   if (command === 'check') {
-    const strict = args.includes('--strict');
-    const files = args.filter((a) => a !== '--strict');
-    const issues = await runCheck(rootDir, files);
+    const parsed = parseCheckArgs(args);
+    const issues = await runCheck(rootDir, parsed.files, {
+      mode: parsed.mode,
+      baseRef: parsed.baseRef,
+    });
     console.log(formatIssues(issues));
-    process.exitCode = shouldFailCheck(issues, strict) ? 1 : 0;
+    process.exitCode = shouldFailCheck(issues, parsed.strict) ? 1 : 0;
     return;
   }
 
   if (command === '--help' || command === '-h') {
     console.log(
-      `anchor - Prevent AI coding agent context and decision drift\n\nUsage:\n  anchor           Start the MCP server over stdio\n  anchor mcp       Start the MCP server over stdio\n  anchor init      Scaffold GLOSSARY.md, docs/adr/, and .anchor/invariants.md\n  anchor check [--strict] [files...]  Check files (or whole repo) for drift`,
+      `anchor - Prevent AI coding agent context and decision drift\n\nUsage:\n  anchor           Start the MCP server over stdio\n  anchor mcp       Start the MCP server over stdio\n  anchor init      Scaffold GLOSSARY.md, docs/adr/, and .anchor/invariants.md\n  anchor check [--strict] [--staged | --diff [ref]] [files...]  Check files for drift`,
     );
     return;
   }
