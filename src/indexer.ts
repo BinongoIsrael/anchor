@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
-import { basename, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import type { AnchorIndex, Decision, Invariant, Term } from './types.js';
 
 export function toPosix(p: string): string {
@@ -143,7 +143,7 @@ export function parseGlossary(content: string, source: string, scopedPaths?: str
 /**
  * Parse an ADR Markdown file into a Decision.
  */
-export function parseAdr(content: string, source: string): Decision {
+export function parseAdr(content: string, source: string, defaultPaths: string[] = ['**/*']): Decision {
   const { meta, body } = parseFrontmatter(content);
   const titleMatch = body.match(/^#\s+(.+)$/m);
   const id = basename(source, '.md');
@@ -153,7 +153,7 @@ export function parseAdr(content: string, source: string): Decision {
   const status = meta.status?.[0] ?? (statusSection ? statusSection[1].trim() : 'Unknown');
 
   const rawPaths = meta.paths?.length ? meta.paths : meta.scope?.length ? meta.scope : undefined;
-  const paths = rawPaths ?? ['**/*'];
+  const paths = rawPaths ?? defaultPaths;
 
   const decisionSection = body.match(/(?:^|\r?\n)##\s+Decision\s*\r?\n+([\s\S]*?)(?=\r?\n##\s+|$)/i);
   const summarySource = decisionSection
@@ -230,6 +230,46 @@ async function collectMarkdownFiles(dir: string): Promise<string[]> {
   return files;
 }
 
+function parseGlossaryMapLinks(content: string): string[] {
+  const links: string[] = [];
+  for (const match of content.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
+    const target = normalizeRelPath(match[1].trim());
+    if (target.endsWith('GLOSSARY.md') && !links.includes(target)) {
+      links.push(target);
+    }
+  }
+  return links;
+}
+
+function pathSpecificity(paths: string[]): number {
+  let best = 0;
+  for (const p of paths) {
+    const norm = normalizeRelPath(p);
+    if (norm === '**/*' || norm === '**') continue;
+    const prefix = norm.split('*')[0];
+    best = Math.max(best, prefix.length);
+  }
+  return best;
+}
+
+/**
+ * Filter Terms for targetPaths, letting more-specific context scopes win on Term name collisions.
+ */
+export function resolveTermsForPaths(terms: Term[], targetPaths: string[]): Term[] {
+  const matching = terms.filter((t) => matchesAnyGlob(targetPaths, t.paths));
+  const byName = new Map<string, Term>();
+
+  for (const term of matching) {
+    const key = term.name.toLowerCase();
+    const existing = byName.get(key);
+    if (!existing || pathSpecificity(term.paths) > pathSpecificity(existing.paths)) {
+      byName.set(key, term);
+    }
+  }
+
+  return [...byName.values()];
+}
+
 /**
  * Load all Terms, Decisions, and Invariants from a repository root.
  */
@@ -248,6 +288,30 @@ export async function loadAnchor(rootDir: string): Promise<AnchorIndex> {
   for (const file of adrFiles.sort()) {
     const content = await readFile(file, 'utf8');
     decisions.push(parseAdr(content, relative(rootDir, file)));
+  }
+
+  const glossaryMapPath = join(rootDir, 'GLOSSARY-MAP.md');
+  if (existsSync(glossaryMapPath)) {
+    const mapContent = await readFile(glossaryMapPath, 'utf8');
+    const contextGlossaries = parseGlossaryMapLinks(mapContent);
+
+    for (const relGlossary of contextGlossaries) {
+      if (relGlossary === 'GLOSSARY.md') continue;
+      const fullGlossary = join(rootDir, relGlossary);
+      if (!existsSync(fullGlossary)) continue;
+
+      const contextDir = normalizeRelPath(dirname(relGlossary));
+      const contextScope = contextDir && contextDir !== '.' ? [`${contextDir}/**`] : ['**/*'];
+      const content = await readFile(fullGlossary, 'utf8');
+      terms.push(...parseGlossary(content, relGlossary, contextScope));
+
+      const contextAdrDir = join(rootDir, contextDir, 'docs', 'adr');
+      const contextAdrs = await collectMarkdownFiles(contextAdrDir);
+      for (const adrFile of contextAdrs.sort()) {
+        const adrContent = await readFile(adrFile, 'utf8');
+        decisions.push(parseAdr(adrContent, relative(rootDir, adrFile), contextScope));
+      }
+    }
   }
 
   const invariantsPath = join(rootDir, '.anchor', 'invariants.md');
@@ -275,7 +339,7 @@ export function queryAnchor(
   options: { includeRetired?: boolean } = {},
 ): AnchorIndex {
   return {
-    terms: index.terms.filter((t) => matchesAnyGlob(targetPaths, t.paths)),
+    terms: resolveTermsForPaths(index.terms, targetPaths),
     decisions: index.decisions.filter(
       (d) =>
         (options.includeRetired || !isRetiredDecision(d.status)) &&

@@ -150,4 +150,40 @@ describe('loadAnchor', () => {
     expect(queryAnchor(index, []).decisions.map((d) => d.id)).toEqual(['0003-current']);
     expect(queryAnchor(index, [], { includeRetired: true }).decisions).toHaveLength(3);
   });
+
+  it('loads GLOSSARY-MAP.md sub-contexts with folder scoping and precedence', async () => {
+    mkdirSync(join(root, 'src', 'billing', 'docs', 'adr'), { recursive: true });
+    writeFileSync(
+      join(root, 'GLOSSARY.md'),
+      `# Root\n\n**Account**:\nGlobal account.\n_Avoid_: Profile\n`,
+    );
+    writeFileSync(
+      join(root, 'GLOSSARY-MAP.md'),
+      `# Glossary Map\n\n## Contexts\n\n- [Billing](./src/billing/GLOSSARY.md): invoices and payments\n`,
+    );
+    writeFileSync(
+      join(root, 'src', 'billing', 'GLOSSARY.md'),
+      `# Billing\n\n**Account**:\nBilling ledger account.\n_Avoid_: Wallet\n`,
+    );
+    writeFileSync(
+      join(root, 'src', 'billing', 'docs', 'adr', '0001-cents.md'),
+      `---\nstatus: Accepted\n---\n# Store Money in Cents\n`,
+    );
+
+    const index = await loadAnchor(root);
+    const billingContext = queryAnchor(index, ['src/billing/pay.ts']);
+    expect(billingContext.terms).toHaveLength(1);
+    expect(billingContext.terms[0]).toMatchObject({
+      name: 'Account',
+      definition: 'Billing ledger account.',
+      avoid: ['Wallet'],
+      source: 'src/billing/GLOSSARY.md',
+    });
+    expect(billingContext.decisions.map((d) => d.title)).toEqual(['Store Money in Cents']);
+
+    const otherContext = queryAnchor(index, ['src/orders/cart.ts']);
+    expect(otherContext.terms).toHaveLength(1);
+    expect(otherContext.terms[0].avoid).toEqual(['Profile']);
+    expect(otherContext.decisions).toHaveLength(0);
+  });
 });

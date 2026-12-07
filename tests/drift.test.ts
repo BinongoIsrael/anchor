@@ -178,4 +178,34 @@ describe('checkDrift', () => {
     expect(stale.every((i) => i.kind === 'stale-scope' && i.severity === 'warn')).toBe(true);
     expect(stale.map((i) => i.rule)).toEqual(['Renamed Module', 'Legacy rule']);
   });
+
+  it('applies more-specific sub-context glossary precedence during checkDrift', async () => {
+    mkdirSync(join(root, 'src', 'billing'), { recursive: true });
+    writeFileSync(
+      join(root, 'GLOSSARY.md'),
+      `# Root\n\n**Account**:\nGlobal account.\n_Avoid_: Profile\n`,
+    );
+    writeFileSync(
+      join(root, 'GLOSSARY-MAP.md'),
+      `# Glossary Map\n\n- [Billing](./src/billing/GLOSSARY.md): billing\n`,
+    );
+    writeFileSync(
+      join(root, 'src', 'billing', 'GLOSSARY.md'),
+      `# Billing\n\n**Account**:\nBilling account.\n_Avoid_: Wallet\n`,
+    );
+    writeFileSync(
+      join(root, 'src', 'billing', 'charge.ts'),
+      `export const userProfile = true;\nexport const userWallet = true;\n`,
+    );
+
+    const index = await loadAnchor(root);
+    const issues = await checkDrift(root, index, ['src/billing/charge.ts']);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({
+      kind: 'avoided-term',
+      line: 2,
+      rule: 'Account',
+      source: 'src/billing/GLOSSARY.md',
+    });
+  });
 });

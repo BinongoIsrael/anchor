@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
-import { isRetiredDecision, matchesGlob, normalizeRelPath, toPosix } from './indexer.js';
+import { isRetiredDecision, matchesGlob, normalizeRelPath, resolveTermsForPaths, toPosix } from './indexer.js';
 import type { AnchorIndex, DriftIssue } from './types.js';
 
 const IGNORED_DIRS = new Set(['node_modules', 'dist', '.git', '.anchor']);
@@ -13,7 +13,9 @@ const BINARY_EXTENSIONS = new Set([
 const SKIP_GLOSSARY_CHECK_PATTERNS = [
   'GLOSSARY.md',
   '**/GLOSSARY.md',
+  'GLOSSARY-MAP.md',
   'docs/adr/**',
+  '**/docs/adr/**',
   '.anchor/**',
   'tests/**',
   'test/**',
@@ -200,12 +202,14 @@ export async function checkDrift(
     require: inv.require.map((raw) => ({ raw, regex: compilePattern(raw, inv.name) })),
   }));
 
-  const compiledTerms: CompiledAvoidedTerm[] = [];
+  const compiledTermsByTerm = new Map<typeof index.terms[number], CompiledAvoidedTerm[]>();
   for (const term of index.terms) {
+    const entries: CompiledAvoidedTerm[] = [];
     for (const avoided of term.avoid) {
       const compiled = compileAvoidedTerm(avoided, term.name, term.source, term.paths);
-      if (compiled) compiledTerms.push(compiled);
+      if (compiled) entries.push(compiled);
     }
+    compiledTermsByTerm.set(term, entries);
   }
 
   for (const rawFile of targetFiles) {
@@ -257,19 +261,22 @@ export async function checkDrift(
 
     if (SKIP_GLOSSARY_CHECK_PATTERNS.some((pat) => matchesGlob(file, pat))) continue;
 
-    for (const entry of compiledTerms) {
-      if (!entry.paths.some((pat) => matchesGlob(file, pat))) continue;
-      const line = findUnsuppressedLine(lines, entry.termName, (l) => lineContainsCompiledTerm(l, entry));
-      if (line !== undefined) {
-        issues.push({
-          kind: 'avoided-term',
-          severity: 'error',
-          file,
-          line,
-          rule: entry.termName,
-          message: `Avoided term "${entry.avoided}" found; use "${entry.termName}" instead.`,
-          source: entry.source,
-        });
+    const activeTerms = resolveTermsForPaths(index.terms, [file]);
+    for (const term of activeTerms) {
+      const entries = compiledTermsByTerm.get(term) ?? [];
+      for (const entry of entries) {
+        const line = findUnsuppressedLine(lines, entry.termName, (l) => lineContainsCompiledTerm(l, entry));
+        if (line !== undefined) {
+          issues.push({
+            kind: 'avoided-term',
+            severity: 'error',
+            file,
+            line,
+            rule: entry.termName,
+            message: `Avoided term "${entry.avoided}" found; use "${entry.termName}" instead.`,
+            source: entry.source,
+          });
+        }
       }
     }
   }
