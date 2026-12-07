@@ -2,37 +2,37 @@
   <img src="assets/anchor-pixel.svg" alt="Anchor" width="112" height="112" />
 </p>
 
-<h1 align="center">Anchor</h1>
+# ⚓ Anchor — Context & Drift Guardrail Engine for AI Coding Agents
 
-<p align="center">
-  An agent-agnostic <strong>MCP Server + Skill bundle</strong> (TypeScript / <code>npx</code>) that prevents <strong>context and decision drift</strong> when working with AI coding assistants (Antigravity, Claude Code, Cursor).
-</p>
+[![TypeScript](https://img.shields.io/badge/TypeScript-7.0-3178C6?style=flat&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20-339933?style=flat&logo=node.js&logoColor=white)](https://nodejs.org/)
+[![MCP SDK](https://img.shields.io/badge/MCP-SDK_1.32-111111?style=flat&logo=modelcontextprotocol&logoColor=white)](https://modelcontextprotocol.io/)
+[![Zod](https://img.shields.io/badge/Zod-4.6-3E67B1?style=flat&logo=zod&logoColor=white)](https://zod.dev/)
+[![Vitest](https://img.shields.io/badge/Vitest-5.1-6E9F18?style=flat&logo=vitest&logoColor=white)](https://vitest.dev/)
+[![Agent-Agnostic](https://img.shields.io/badge/Agents-Antigravity_%7C_Claude_%7C_Cursor-6C47FF?style=flat)](https://modelcontextprotocol.io/)
 
-## Why It Exists
+An agent-agnostic **MCP Server, CLI, and Skill bundle** that prevents **context and decision drift** across AI-assisted coding sessions.
+
+Powered by a zero-dependency **Markdown indexer** and deterministic **Drift Check** engine, Anchor turns your repository's plain-text `GLOSSARY.md`, `docs/adr/*.md`, and `.anchor/invariants.md` into scoped **Pre-Flight** context and automated enforcement across **Antigravity**, **Claude Code**, **Cursor**, and CI.
+
+---
+
+## 🎯 Why It Exists
 
 AI coding agents forget project conventions, invent conflicting domain terms, and violate architectural decisions between sessions. Instead of re-explaining your rules or bloating prompts with every doc in your repo, Anchor indexes your repo's plain Markdown files and enforces a two-step **Pre-Flight + Drift Check** loop.
 
-## Core Design
+## 🧩 Core Design
 
-- **Single Source of Truth**: Plain Markdown in your repo (`GLOSSARY.md`, `docs/adr/*.md`, `.anchor/invariants.md` or frontmatter-tagged rules)—git-friendly and human-editable.
+- **Single Source of Truth**: Plain Markdown in your repo (`GLOSSARY.md`, `docs/adr/*.md`, `.anchor/invariants.md`)—git-friendly and human-editable.
 - **Three Core Building Blocks**:
   1. **Term** (`GLOSSARY.md`) — what things are called (and what synonyms to avoid).
   2. **Decision** (`docs/adr/*.md`) — why a hard-to-reverse choice was made.
-  3. **Invariant** — a checkable rule stating what must always or never be true.
-- **Active Two-Step Loop** (driven by `SKILL.md`):
+  3. **Invariant** (`.anchor/invariants.md`) — a checkable rule stating what must always or never be true.
+- **Active Two-Step Loop** (driven by `SKILL.md` + MCP):
   1. **Pre-Flight**: Before editing files, the agent calls `get_context(paths)` to pull only the Terms, Decisions, and Invariants relevant to those paths.
-  2. **Drift Check**: Before finishing, the agent calls `check_drift(changed_files)` to surface any violated invariants, avoided terms, or conflicting decisions.
+  2. **Drift Check**: Before finishing, the agent calls `check_drift(files)` to surface any violated Invariants or avoided Terms.
 
-## Tech Stack
-
-- **Language**: TypeScript 7 (`strict: true`, ES2022 target, `NodeNext` ESM)
-- **Runtime**: Node.js `>=20`
-- **MCP Server**: `@modelcontextprotocol/sdk` (stdio transport)
-- **Schema Validation**: Zod 4 (`zod`)
-- **Testing**: Vitest 5 (`vitest`)
-- **Core Indexer, Drift Engine & CLI**: Built directly on Node.js standard libraries (`node:fs`, `node:path`) with zero extra runtime dependencies
-
-## Setup
+## 🚀 Setup
 
 ### 1. Build & Link CLI
 ```bash
@@ -68,9 +68,10 @@ In repositories containing `GLOSSARY.md`, `docs/adr/`, or `.anchor/invariants.md
 2. Before finishing, call Anchor's `check_drift` MCP tool with the changed files and fix any reported issues.
 ```
 
-## 1–2 Week MVP Scope
+## 🗺️ Architecture & Roadmap
 
-1. **Markdown Indexer** (`src/indexer.ts`): Parse `GLOSSARY.md`, `docs/adr/*.md`, and `.anchor/invariants.md` (with optional `paths:` / `scope:` glob tags) into an in-RAM index.
-2. **MCP Server** (`src/server.ts` via `src/index.ts`): Expose `get_context` and `check_drift` tools over stdio.
-3. **Agent Skill** (`skills/anchor/SKILL.md`): Instruct any compatible agent when to run Pre-Flight and Drift Check.
-4. **CLI / `npx anchor`** (`src/cli.ts`, `src/banner.ts`): Run `anchor init` (scaffolds starter files with a pixelated anchor banner) and `anchor check` (runs Drift Check locally or in CI).
+1. **Markdown Indexer** (`src/indexer.ts`): Parses `GLOSSARY.md`, `docs/adr/*.md`, and `.anchor/invariants.md` (with optional `paths:` / `scope:` glob tags) into an in-RAM index.
+2. **Drift Engine** (`src/drift.ts`): Deterministic regex and camelCase-aware token checks with binary/path safety.
+3. **MCP Server** (`src/server.ts` via `src/index.ts`): Exposes `get_context` and `check_drift` tools over stdio.
+4. **CLI & Agent Skill** (`src/cli.ts`, `src/banner.ts`, `skills/anchor/SKILL.md`): Runs `anchor init` and `anchor check` locally or in CI.
+5. **v0.2 Tracked Issues**: Git-aware `--staged`/`--diff` (#1), `GLOSSARY-MAP.md` multi-context (#2), `severity` + inline `anchor-ignore` Suppressions (#3), Decision lifecycle & stale-path warnings (#4), and GitHub Actions CI + npm/npx release (#5).
