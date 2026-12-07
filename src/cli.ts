@@ -1,0 +1,80 @@
+import { existsSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { checkDrift, discoverRepoFiles } from './drift.js';
+import { loadAnchor } from './indexer.js';
+import type { DriftIssue } from './types.js';
+
+const STARTER_GLOSSARY = `# Project Glossary
+
+Canonical domain terms for this repository.
+
+## Language
+
+**ExampleTerm**:
+Replace this with your first domain term.
+_Avoid_: SynonymA, SynonymB
+`;
+
+const STARTER_INVARIANTS = `# Invariants
+
+## No console.log in source files
+- **paths**: \`src/**/*.ts\`
+- **forbid**: \`/console\\.log\\(/\`
+- **reason**: Use a structured logger or explicit stderr output instead of console.log.
+`;
+
+/**
+ * Scaffold starter Anchor files without overwriting existing ones.
+ */
+export async function initRepo(rootDir: string): Promise<string[]> {
+  const created: string[] = [];
+
+  const glossaryPath = join(rootDir, 'GLOSSARY.md');
+  if (!existsSync(glossaryPath)) {
+    await writeFile(glossaryPath, STARTER_GLOSSARY, 'utf8');
+    created.push('GLOSSARY.md');
+  }
+
+  const adrDir = join(rootDir, 'docs', 'adr');
+  if (!existsSync(adrDir)) {
+    await mkdir(adrDir, { recursive: true });
+    created.push('docs/adr/');
+  }
+
+  const anchorDir = join(rootDir, '.anchor');
+  await mkdir(anchorDir, { recursive: true });
+
+  const invariantsPath = join(anchorDir, 'invariants.md');
+  if (!existsSync(invariantsPath)) {
+    await writeFile(invariantsPath, STARTER_INVARIANTS, 'utf8');
+    created.push('.anchor/invariants.md');
+  }
+
+  return created;
+}
+
+/**
+ * Run a drift check against specific files or the whole repository.
+ */
+export async function runCheck(rootDir: string, files: string[]): Promise<DriftIssue[]> {
+  const index = await loadAnchor(rootDir);
+  const targets = files.length > 0 ? files : await discoverRepoFiles(rootDir);
+  return checkDrift(rootDir, index, targets);
+}
+
+/**
+ * Format drift issues for terminal output.
+ */
+export function formatIssues(issues: DriftIssue[]): string {
+  if (issues.length === 0) {
+    return 'Anchor check passed: 0 drift issues found.';
+  }
+
+  return issues
+    .map((issue) => {
+      const loc = issue.line ? `${issue.file}:${issue.line}` : issue.file;
+      return `[${issue.kind}] ${loc} (${issue.rule}) - ${issue.message}`;
+    })
+    .join('\n');
+}
