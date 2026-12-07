@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { renderPixelAnchor } from './banner.js';
 import { formatIssues, initRepo, runCheck } from './cli.js';
 import { createAnchorServer } from './server.js';
 
@@ -9,6 +10,7 @@ async function main(): Promise<void> {
 
   if (command === 'init') {
     const created = await initRepo(rootDir);
+    console.log(`\n${renderPixelAnchor()}\n`);
     if (created.length === 0) {
       console.log('Anchor already initialized; no files overwritten.');
     } else {

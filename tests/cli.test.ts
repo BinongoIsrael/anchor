@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { initRepo, runCheck, formatIssues } from '../src/cli.js';
+import { ANCHOR_PIXEL_GRID, renderPixelAnchor } from '../src/banner.js';
 import { createAnchorServer } from '../src/server.js';
 
 describe('CLI helpers & MCP server', () => {
@@ -68,5 +69,18 @@ describe('CLI helpers & MCP server', () => {
     expect(errRes.isError).toBe(true);
 
     await client.close();
+  });
+
+  it('renderPixelAnchor renders an 8-line half-block anchor in color and monochrome modes', () => {
+    const mono = renderPixelAnchor({ color: false });
+    const monoLines = mono.split('\n');
+    expect(monoLines).toHaveLength(ANCHOR_PIXEL_GRID.length / 2);
+    expect(mono).not.toContain('\x1b[');
+    expect(mono).toMatch(/[▀▄█]/);
+
+    const colored = renderPixelAnchor({ color: true });
+    expect(colored.split('\n')).toHaveLength(ANCHOR_PIXEL_GRID.length / 2);
+    expect(colored).toContain('\x1b[38;2;');
+    expect(colored).toContain('\x1b[0m');
   });
 });
