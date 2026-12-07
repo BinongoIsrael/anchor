@@ -7,12 +7,16 @@ export function toPosix(p: string): string {
   return p.replace(/\\/g, '/');
 }
 
+export function normalizeRelPath(p: string): string {
+  return toPosix(p).replace(/^\.\//, '');
+}
+
 /**
  * Match a relative file path against a simple glob pattern supporting `*`, `**`, and `?`.
  */
 export function matchesGlob(filePath: string, pattern: string): boolean {
-  const normalizedPath = toPosix(filePath).replace(/^\.\//, '');
-  const normalizedPattern = toPosix(pattern).replace(/^\.\//, '');
+  const normalizedPath = normalizeRelPath(filePath);
+  const normalizedPattern = normalizeRelPath(pattern);
 
   if (normalizedPattern === '**/*' || normalizedPattern === '**') {
     return true;
@@ -60,35 +64,65 @@ function splitBacktickList(raw: string): string[] {
     .filter(Boolean);
 }
 
-function parseFrontmatter(content: string): { meta: Record<string, string>; body: string } {
-  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
-  if (!match) return { meta: {}, body: content };
+function stripQuotes(val: string): string {
+  const trimmed = val.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
 
-  const meta: Record<string, string> = {};
+function parseFrontmatter(content: string): { meta: Record<string, string[]>; body: string } {
+  const clean = content.replace(/^\uFEFF/, '');
+  const match = clean.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+  if (!match) return { meta: {}, body: clean };
+
+  const meta: Record<string, string[]> = {};
+  let currentKey: string | null = null;
+
   for (const line of match[1].split(/\r?\n/)) {
+    const listItem = line.match(/^\s*-\s+(.+)$/);
+    if (listItem && currentKey) {
+      meta[currentKey].push(stripQuotes(listItem[1]));
+      continue;
+    }
+
     const colon = line.indexOf(':');
-    if (colon === -1) continue;
+    if (colon === -1) {
+      currentKey = null;
+      continue;
+    }
+
     const key = line.slice(0, colon).trim().toLowerCase();
     const val = line.slice(colon + 1).trim();
-    if (key) meta[key] = val;
+    if (!key) continue;
+
+    currentKey = key;
+    meta[key] = val ? splitBacktickList(val).map(stripQuotes) : [];
   }
+
   return { meta, body: match[2] };
 }
 
 /**
  * Parse a GLOSSARY.md file into canonical Terms.
  */
-export function parseGlossary(content: string, source: string, scopedPaths: string[] = ['**/*']): Term[] {
+export function parseGlossary(content: string, source: string, scopedPaths?: string[]): Term[] {
+  const { meta, body } = parseFrontmatter(content);
+  const effectivePaths = scopedPaths ?? (meta.paths?.length ? meta.paths : meta.scope?.length ? meta.scope : ['**/*']);
   const terms: Term[] = [];
-  const blocks = content.split(/\r?\n(?=\*\*[^*\n]+\*\*:)/);
+  const blocks = body.split(/\r?\n(?=\*\*[^*\n]+\*\*:)/);
 
   for (const block of blocks) {
-    const headerMatch = block.match(/^\*\*([^*\n]+)\*\*:\s*(?:\r?\n|$)([\s\S]*)$/);
+    const headerMatch = block.match(/^\*\*([^*\n]+)\*\*:[ \t]*(?:\r?\n)?([\s\S]*)$/);
     if (!headerMatch) continue;
 
     const name = headerMatch[1].trim();
-    const rest = headerMatch[2].trim();
-    const avoidMatch = rest.match(/(?:^|\r?\n)_Avoid_:\s*(.+)$/im);
+    const withoutNextHeading = headerMatch[2].split(/\r?\n#{1,6}\s+/)[0].trim();
+    const avoidMatch = withoutNextHeading.match(/(?:^|\r?\n)_Avoid_:\s*(.+)$/im);
     const avoid = avoidMatch
       ? avoidMatch[1]
           .split(',')
@@ -96,11 +130,11 @@ export function parseGlossary(content: string, source: string, scopedPaths: stri
           .filter(Boolean)
       : [];
 
-    const definition = (avoidMatch ? rest.slice(0, avoidMatch.index) : rest)
+    const definition = (avoidMatch ? withoutNextHeading.slice(0, avoidMatch.index) : withoutNextHeading)
       .replace(/\r?\n+/g, ' ')
       .trim();
 
-    terms.push({ name, definition, avoid, paths: scopedPaths, source: toPosix(source) });
+    terms.push({ name, definition, avoid, paths: effectivePaths, source: toPosix(source) });
   }
 
   return terms;
@@ -115,13 +149,13 @@ export function parseAdr(content: string, source: string): Decision {
   const id = basename(source, '.md');
   const title = titleMatch ? titleMatch[1].trim() : id;
 
-  const statusSection = body.match(/^##\s+Status\s*\r?\n+([^\r\n]+)/im);
-  const status = meta.status ?? (statusSection ? statusSection[1].trim() : 'Unknown');
+  const statusSection = body.match(/(?:^|\r?\n)##\s+Status\s*\r?\n+([^\r\n]+)/i);
+  const status = meta.status?.[0] ?? (statusSection ? statusSection[1].trim() : 'Unknown');
 
-  const rawPaths = meta.paths ?? meta.scope;
-  const paths = rawPaths ? splitBacktickList(rawPaths) : ['**/*'];
+  const rawPaths = meta.paths?.length ? meta.paths : meta.scope?.length ? meta.scope : undefined;
+  const paths = rawPaths ?? ['**/*'];
 
-  const decisionSection = body.match(/^##\s+Decision\s*\r?\n+([\s\S]*?)(?=\r?\n##\s+|$)/im);
+  const decisionSection = body.match(/(?:^|\r?\n)##\s+Decision\s*\r?\n+([\s\S]*?)(?=\r?\n##\s+|$)/i);
   const summarySource = decisionSection
     ? decisionSection[1]
     : body.replace(/^#\s+.+$/m, '');
@@ -135,7 +169,7 @@ export function parseAdr(content: string, source: string): Decision {
  */
 export function parseInvariants(content: string, source: string): Invariant[] {
   const invariants: Invariant[] = [];
-  const sections = content.split(/\r?\n(?=##\s+)/);
+  const sections = content.replace(/^\uFEFF/, '').split(/\r?\n(?=##\s+)/);
 
   for (const section of sections) {
     const headingMatch = section.match(/^##\s+(.+)\r?\n([\s\S]*)$/);
@@ -143,9 +177,9 @@ export function parseInvariants(content: string, source: string): Invariant[] {
 
     const name = headingMatch[1].trim();
     const body = headingMatch[2];
-    let paths: string[] = ['**/*'];
-    let forbid: string[] = [];
-    let require: string[] = [];
+    const paths: string[] = [];
+    const forbid: string[] = [];
+    const require: string[] = [];
     let reason = '';
 
     for (const line of body.split(/\r?\n/)) {
@@ -154,14 +188,21 @@ export function parseInvariants(content: string, source: string): Invariant[] {
       const key = field[1].toLowerCase();
       const val = field[2].trim();
 
-      if (key === 'paths' || key === 'scope') paths = splitBacktickList(val);
-      else if (key === 'forbid') forbid = splitBacktickList(val);
-      else if (key === 'require') require = splitBacktickList(val);
+      if (key === 'paths' || key === 'scope') paths.push(...splitBacktickList(val));
+      else if (key === 'forbid') forbid.push(...splitBacktickList(val));
+      else if (key === 'require') require.push(...splitBacktickList(val));
       else if (key === 'reason') reason = val;
     }
 
     if (forbid.length > 0 || require.length > 0) {
-      invariants.push({ name, paths, forbid, require, reason, source: toPosix(source) });
+      invariants.push({
+        name,
+        paths: paths.length > 0 ? paths : ['**/*'],
+        forbid,
+        require,
+        reason,
+        source: toPosix(source),
+      });
     }
   }
 

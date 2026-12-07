@@ -79,6 +79,21 @@ describe('checkDrift', () => {
     expect(issues).toHaveLength(0);
   });
 
+  it('catches acronym camelCase and multi-word avoided terms, and skips directories and binary files', async () => {
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(
+      join(root, 'GLOSSARY.md'),
+      `# App\n\n## Language\n\n**Decision**:\nA recorded choice.\n_Avoid_: note\n\n**Anchor**:\nCanonical rules.\n_Avoid_: context store\n`,
+    );
+    writeFileSync(join(root, 'src', 'db.ts'), `export const DBNote = 'ok';\nexport const contextStore = {};\n`);
+    writeFileSync(join(root, 'src', 'logo.bin'), Buffer.from([0x00, 0x01, 0x02]));
+
+    const index = await loadAnchor(root);
+    const issues = await checkDrift(root, index, ['src', 'src/db.ts', 'src/logo.bin']);
+    expect(issues).toHaveLength(2);
+    expect(issues.map((i) => i.rule)).toEqual(['Decision', 'Anchor']);
+  });
+
   it('supports regex patterns in forbid rules', async () => {
     mkdirSync(join(root, '.anchor'), { recursive: true });
     mkdirSync(join(root, 'src'), { recursive: true });

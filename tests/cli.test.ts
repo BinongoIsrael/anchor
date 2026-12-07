@@ -2,10 +2,12 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { initRepo, runCheck, formatIssues } from '../src/cli.js';
 import { createAnchorServer } from '../src/server.js';
 
-describe('CLI helpers', () => {
+describe('CLI helpers & MCP server', () => {
   let root: string;
 
   beforeEach(() => {
@@ -35,8 +37,36 @@ describe('CLI helpers', () => {
     expect(formatIssues(issues)).toContain('[forbidden-pattern] src/bad.ts:1');
   });
 
-  it('createAnchorServer constructs an McpServer instance', () => {
+  it('serves get_context and check_drift over MCP and returns isError on missing rootDir', async () => {
+    await initRepo(root);
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(join(root, 'src', 'bad.ts'), `console.log('oops');\n`);
+
     const server = createAnchorServer(root);
-    expect(server).toBeDefined();
+    const client = new Client({ name: 'test-client', version: '0.1.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    const contextRes = await client.callTool({
+      name: 'get_context',
+      arguments: { paths: ['src/bad.ts'] },
+    });
+    const contextText = (contextRes.content as Array<{ type: string; text: string }>)[0].text;
+    expect(JSON.parse(contextText).invariants).toHaveLength(1);
+
+    const driftRes = await client.callTool({
+      name: 'check_drift',
+      arguments: { files: ['src/bad.ts'] },
+    });
+    const driftText = (driftRes.content as Array<{ type: string; text: string }>)[0].text;
+    expect(JSON.parse(driftText).issueCount).toBe(1);
+
+    const errRes = await client.callTool({
+      name: 'check_drift',
+      arguments: { rootDir: join(root, 'does-not-exist') },
+    });
+    expect(errRes.isError).toBe(true);
+
+    await client.close();
   });
 });

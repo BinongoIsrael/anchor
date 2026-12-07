@@ -48,11 +48,26 @@ describe('loadAnchor', () => {
     });
   });
 
-  it('parses docs/adr/*.md decisions with optional frontmatter paths', async () => {
+  it('parses same-line definitions and stops at next heading', async () => {
+    writeFileSync(
+      join(root, 'GLOSSARY.md'),
+      `# App\n\n## Language\n\n**Term**: Inline definition.\n\n## Other Section\n\nShould not be part of Term.\n`,
+    );
+
+    const index = await loadAnchor(root);
+    expect(index.terms).toHaveLength(1);
+    expect(index.terms[0]).toMatchObject({
+      name: 'Term',
+      definition: 'Inline definition.',
+      avoid: [],
+    });
+  });
+
+  it('parses docs/adr/*.md decisions with multi-line Decision and YAML list frontmatter', async () => {
     mkdirSync(join(root, 'docs', 'adr'), { recursive: true });
     writeFileSync(
       join(root, 'docs', 'adr', '0001-use-zod.md'),
-      `---\nstatus: Accepted\npaths: src/api/**, src/schemas/**\n---\n# Use Zod for Runtime Validation\n\n## Decision\n\nAll API boundaries must validate payloads with Zod.\n`,
+      `---\nstatus: "Accepted"\npaths:\n  - src/api/**\n  - src/schemas/**\n---\n# Use Zod for Runtime Validation\n\n## Decision\n\nFirst line of decision.\nSecond line of decision.\n\n## Consequences\n\nLater section.\n`,
     );
 
     const index = await loadAnchor(root);
@@ -64,7 +79,8 @@ describe('loadAnchor', () => {
       paths: ['src/api/**', 'src/schemas/**'],
       source: 'docs/adr/0001-use-zod.md',
     });
-    expect(index.decisions[0].summary).toContain('validate payloads with Zod');
+    expect(index.decisions[0].summary).toContain('First line of decision. Second line of decision.');
+    expect(index.decisions[0].summary).not.toContain('Later section');
   });
 
   it('parses .anchor/invariants.md rules', async () => {

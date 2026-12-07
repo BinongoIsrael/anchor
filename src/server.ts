@@ -1,7 +1,22 @@
+import { existsSync } from 'node:fs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { checkDrift, discoverRepoFiles } from './drift.js';
+import { runCheck } from './cli.js';
 import { loadAnchor, queryAnchor } from './indexer.js';
+
+function assertRootExists(rootDir: string): void {
+  if (!existsSync(rootDir)) {
+    throw new Error(`Repository root does not exist: ${rootDir}`);
+  }
+}
+
+function errorResult(err: unknown) {
+  const text = err instanceof Error ? err.message : String(err);
+  return {
+    isError: true as const,
+    content: [{ type: 'text' as const, text }],
+  };
+}
 
 /**
  * Create an Anchor MCP server instance bound to a default repository root.
@@ -30,18 +45,18 @@ export function createAnchorServer(defaultRoot = process.cwd()): McpServer {
       },
     },
     async ({ paths, rootDir }) => {
-      const root = rootDir ?? defaultRoot;
-      const index = await loadAnchor(root);
-      const filtered = queryAnchor(index, paths);
+      try {
+        const root = rootDir ?? defaultRoot;
+        assertRootExists(root);
+        const index = await loadAnchor(root);
+        const filtered = queryAnchor(index, paths);
 
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(filtered, null, 2),
-          },
-        ],
-      };
+        return {
+          content: [{ type: 'text', text: JSON.stringify(filtered, null, 2) }],
+        };
+      } catch (err) {
+        return errorResult(err);
+      }
     },
   );
 
@@ -63,19 +78,22 @@ export function createAnchorServer(defaultRoot = process.cwd()): McpServer {
       },
     },
     async ({ files, rootDir }) => {
-      const root = rootDir ?? defaultRoot;
-      const index = await loadAnchor(root);
-      const targetFiles = files.length > 0 ? files : await discoverRepoFiles(root);
-      const issues = await checkDrift(root, index, targetFiles);
+      try {
+        const root = rootDir ?? defaultRoot;
+        assertRootExists(root);
+        const issues = await runCheck(root, files);
 
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({ issueCount: issues.length, issues }, null, 2),
-          },
-        ],
-      };
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ issueCount: issues.length, issues }, null, 2),
+            },
+          ],
+        };
+      } catch (err) {
+        return errorResult(err);
+      }
     },
   );
 

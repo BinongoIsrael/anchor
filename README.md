@@ -19,7 +19,7 @@ AI coding agents forget project conventions, invent conflicting domain terms, an
 
 ## 1–2 Week MVP Scope
 
-1. **Markdown Indexer**: Parse `GLOSSARY.md`, `docs/adr/*.md`, and invariant rules (with optional `paths:` / `scope:` glob tags) into an in-RAM index.
-2. **MCP Server (`src/index.ts`)**: Expose `get_context`, `check_drift`, and `record_invariant` / `list_anchor` tools over stdio.
-3. **Agent Skill (`skills/anchor/SKILL.md`)**: Instruct any compatible agent when to run Pre-Flight and Drift Check.
-4. **CLI / `npx anchor`**: Quick `anchor init` (scaffolds starter files) and `anchor check` (runs drift check locally or in CI).
+1. **Markdown Indexer** (`src/indexer.ts`): Parse `GLOSSARY.md`, `docs/adr/*.md`, and `.anchor/invariants.md` (with optional `paths:` / `scope:` glob tags) into an in-RAM index.
+2. **MCP Server** (`src/server.ts` via `src/index.ts`): Expose `get_context` and `check_drift` tools over stdio.
+3. **Agent Skill** (`skills/anchor/SKILL.md`): Instruct any compatible agent when to run Pre-Flight and Drift Check.
+4. **CLI / `npx anchor`** (`src/cli.ts`): Run `anchor init` (scaffolds starter files) and `anchor check` (runs drift check locally or in CI).

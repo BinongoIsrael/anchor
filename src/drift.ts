@@ -1,11 +1,15 @@
 import { existsSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
-import { join, relative } from 'node:path';
-import { matchesGlob, toPosix } from './indexer.js';
+import { readdir, readFile, stat } from 'node:fs/promises';
+import { extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { matchesGlob, normalizeRelPath, toPosix } from './indexer.js';
 import type { AnchorIndex, DriftIssue } from './types.js';
 
 const IGNORED_DIRS = new Set(['node_modules', 'dist', '.git', '.anchor']);
 const IGNORED_FILES = new Set(['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb']);
+const BINARY_EXTENSIONS = new Set([
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.pdf', '.zip', '.gz',
+  '.tar', '.woff', '.woff2', '.ttf', '.eot', '.mp3', '.mp4', '.exe', '.dll', '.so',
+]);
 const SKIP_GLOSSARY_CHECK_PATTERNS = [
   'GLOSSARY.md',
   '**/GLOSSARY.md',
@@ -26,7 +30,8 @@ function tokenizeLine(line: string): Set<string> {
   const rawWords = line.split(/[^a-zA-Z0-9]+/).filter(Boolean);
   for (const word of rawWords) {
     tokens.add(word.toLowerCase());
-    const parts = word.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(' ');
+    const splitAcronyms = word.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
+    const parts = splitAcronyms.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(' ');
     for (const part of parts) {
       if (part) tokens.add(part.toLowerCase());
     }
@@ -34,21 +39,65 @@ function tokenizeLine(line: string): Set<string> {
   return tokens;
 }
 
-function lineContainsAvoidedTerm(line: string, avoided: string): boolean {
-  const trimmed = avoided.trim();
-  if (!trimmed) return false;
-  if (/\s/.test(trimmed)) {
-    const phrase = trimmed.split(/\s+/).map(escapeRegex).join('\\s+');
-    return new RegExp(`\\b${phrase}\\b`, 'i').test(line);
-  }
-  return tokenizeLine(line).has(trimmed.toLowerCase());
+interface CompiledAvoidedTerm {
+  avoided: string;
+  termName: string;
+  source: string;
+  paths: string[];
+  phraseRegex?: RegExp;
+  joinedCompact?: string;
+  singleToken?: string;
 }
 
-function compilePattern(raw: string): RegExp {
-  const regexLiteral = raw.match(/^\/(.+)\/([gimsuy]*)$/);
+function compileAvoidedTerm(avoided: string, termName: string, source: string, paths: string[]): CompiledAvoidedTerm | null {
+  const trimmed = avoided.trim();
+  if (!trimmed) return null;
+
+  if (/\s/.test(trimmed)) {
+    const words = trimmed.split(/\s+/);
+    const phrase = words.map(escapeRegex).join('\\s+');
+    return {
+      avoided: trimmed,
+      termName,
+      source,
+      paths,
+      phraseRegex: new RegExp(`\\b${phrase}\\b`, 'i'),
+      joinedCompact: words.join('').toLowerCase(),
+    };
+  }
+
+  return {
+    avoided: trimmed,
+    termName,
+    source,
+    paths,
+    singleToken: trimmed.toLowerCase(),
+  };
+}
+
+function lineContainsCompiledTerm(line: string, entry: CompiledAvoidedTerm): boolean {
+  if (entry.singleToken) {
+    return tokenizeLine(line).has(entry.singleToken);
+  }
+  if (entry.phraseRegex && entry.phraseRegex.test(line)) {
+    return true;
+  }
+  if (entry.joinedCompact) {
+    return tokenizeLine(line).has(entry.joinedCompact);
+  }
+  return false;
+}
+
+function compilePattern(raw: string, ruleName: string): RegExp {
+  const regexLiteral = raw.match(/^\/(.+)\/([dgimsuvy]*)$/);
   if (regexLiteral) {
-    const flags = regexLiteral[2].replace(/[gy]/g, '');
-    return new RegExp(regexLiteral[1], flags);
+    try {
+      const flags = regexLiteral[2].replace(/[gy]/g, '');
+      return new RegExp(regexLiteral[1], flags);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new Error(`Invalid regex "${raw}" in invariant "${ruleName}": ${msg}`);
+    }
   }
   return new RegExp(escapeRegex(raw));
 }
@@ -60,8 +109,26 @@ function findLineNumber(lines: string[], pattern: RegExp): number | undefined {
   return undefined;
 }
 
+function resolveInsideRoot(rootDir: string, rawFile: string): { fullPath: string; relPath: string } | null {
+  const resolvedRoot = resolve(rootDir);
+  const fullPath = isAbsolute(rawFile) ? resolve(rawFile) : resolve(resolvedRoot, rawFile);
+  const rel = relative(resolvedRoot, fullPath);
+  if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
+    return null;
+  }
+  return { fullPath, relPath: normalizeRelPath(rel) };
+}
+
+function isBinaryBuffer(buf: Buffer): boolean {
+  const limit = Math.min(buf.length, 8192);
+  for (let i = 0; i < limit; i++) {
+    if (buf[i] === 0) return true;
+  }
+  return false;
+}
+
 /**
- * Recursively list repository files, ignoring build/dependency directories.
+ * Recursively list repository files, ignoring build, dependency, and binary files.
  */
 export async function discoverRepoFiles(rootDir: string, currentDir = rootDir): Promise<string[]> {
   if (!existsSync(currentDir)) return [];
@@ -73,7 +140,7 @@ export async function discoverRepoFiles(rootDir: string, currentDir = rootDir): 
     const full = join(currentDir, entry.name);
     if (entry.isDirectory()) {
       files.push(...(await discoverRepoFiles(rootDir, full)));
-    } else if (entry.isFile()) {
+    } else if (entry.isFile() && !BINARY_EXTENSIONS.has(extname(entry.name).toLowerCase())) {
       files.push(toPosix(relative(rootDir, full)));
     }
   }
@@ -91,64 +158,79 @@ export async function checkDrift(
 ): Promise<DriftIssue[]> {
   const issues: DriftIssue[] = [];
 
-  for (const rawFile of targetFiles) {
-    const file = toPosix(rawFile).replace(/^\.\//, '');
-    const fullPath = join(rootDir, file);
-    if (!existsSync(fullPath)) continue;
+  const compiledInvariants = index.invariants.map((inv) => ({
+    inv,
+    forbid: inv.forbid.map((raw) => ({ raw, regex: compilePattern(raw, inv.name) })),
+    require: inv.require.map((raw) => ({ raw, regex: compilePattern(raw, inv.name) })),
+  }));
 
-    const content = await readFile(fullPath, 'utf8');
+  const compiledTerms: CompiledAvoidedTerm[] = [];
+  for (const term of index.terms) {
+    for (const avoided of term.avoid) {
+      const compiled = compileAvoidedTerm(avoided, term.name, term.source, term.paths);
+      if (compiled) compiledTerms.push(compiled);
+    }
+  }
+
+  for (const rawFile of targetFiles) {
+    const resolved = resolveInsideRoot(rootDir, rawFile);
+    if (!resolved || !existsSync(resolved.fullPath)) continue;
+
+    const info = await stat(resolved.fullPath);
+    if (!info.isFile()) continue;
+    if (BINARY_EXTENSIONS.has(extname(resolved.fullPath).toLowerCase())) continue;
+
+    const rawBuf = await readFile(resolved.fullPath);
+    if (isBinaryBuffer(rawBuf)) continue;
+
+    const file = resolved.relPath;
+    const content = rawBuf.toString('utf8');
     const lines = content.split(/\r?\n/);
 
-    for (const inv of index.invariants) {
+    for (const { inv, forbid, require } of compiledInvariants) {
       if (!inv.paths.some((pat) => matchesGlob(file, pat))) continue;
 
-      for (const rawForbid of inv.forbid) {
-        const pattern = compilePattern(rawForbid);
-        const line = findLineNumber(lines, pattern);
+      for (const { raw, regex } of forbid) {
+        const line = findLineNumber(lines, regex);
         if (line !== undefined) {
           issues.push({
             kind: 'forbidden-pattern',
             file,
             line,
             rule: inv.name,
-            message: `Matched forbidden pattern "${rawForbid}". ${inv.reason}`.trim(),
+            message: `Matched forbidden pattern "${raw}". ${inv.reason}`.trim(),
             source: inv.source,
           });
         }
       }
 
-      for (const rawRequire of inv.require) {
-        const pattern = compilePattern(rawRequire);
-        if (!pattern.test(content)) {
+      for (const { raw, regex } of require) {
+        if (!regex.test(content)) {
           issues.push({
             kind: 'missing-required-pattern',
             file,
             rule: inv.name,
-            message: `Missing required pattern "${rawRequire}". ${inv.reason}`.trim(),
+            message: `Missing required pattern "${raw}". ${inv.reason}`.trim(),
             source: inv.source,
           });
         }
       }
     }
 
-    const skipGlossary = SKIP_GLOSSARY_CHECK_PATTERNS.some((pat) => matchesGlob(file, pat));
-    if (skipGlossary) continue;
+    if (SKIP_GLOSSARY_CHECK_PATTERNS.some((pat) => matchesGlob(file, pat))) continue;
 
-    for (const term of index.terms) {
-      if (!term.paths.some((pat) => matchesGlob(file, pat))) continue;
-
-      for (const avoided of term.avoid) {
-        const lineIndex = lines.findIndex((l) => lineContainsAvoidedTerm(l, avoided));
-        if (lineIndex !== -1) {
-          issues.push({
-            kind: 'avoided-term',
-            file,
-            line: lineIndex + 1,
-            rule: term.name,
-            message: `Avoided term "${avoided}" found; use "${term.name}" instead.`,
-            source: term.source,
-          });
-        }
+    for (const entry of compiledTerms) {
+      if (!entry.paths.some((pat) => matchesGlob(file, pat))) continue;
+      const lineIndex = lines.findIndex((l) => lineContainsCompiledTerm(l, entry));
+      if (lineIndex !== -1) {
+        issues.push({
+          kind: 'avoided-term',
+          file,
+          line: lineIndex + 1,
+          rule: entry.termName,
+          message: `Avoided term "${entry.avoided}" found; use "${entry.termName}" instead.`,
+          source: entry.source,
+        });
       }
     }
   }
