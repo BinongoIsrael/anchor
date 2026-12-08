@@ -1,16 +1,31 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { isRetiredDecision, matchesGlob, normalizeRelPath, resolveTermsForPaths, toPosix } from './indexer.js';
 import type { AnchorIndex, DriftIssue } from './types.js';
 
-const IGNORED_DIRS = new Set(['node_modules', 'dist', '.git', '.anchor']);
+const MAX_FILE_SIZE_BYTES = 1024 * 1024;
+const MAX_REGEX_LENGTH = 500;
+const IGNORED_DIRS = new Set([
+  'node_modules',
+  'dist',
+  '.git',
+  '.anchor',
+  '.next',
+  'build',
+  'coverage',
+  '.venv',
+  'target',
+  'vendor',
+  '.turbo',
+  '.expo',
+]);
 const IGNORED_FILES = new Set(['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb']);
 const BINARY_EXTENSIONS = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.pdf', '.zip', '.gz',
   '.tar', '.woff', '.woff2', '.ttf', '.eot', '.mp3', '.mp4', '.exe', '.dll', '.so',
 ]);
-const SKIP_GLOSSARY_CHECK_PATTERNS = [
+export const SKIP_GLOSSARY_CHECK_PATTERNS = [
   'GLOSSARY.md',
   '**/GLOSSARY.md',
   'GLOSSARY-MAP.md',
@@ -18,10 +33,23 @@ const SKIP_GLOSSARY_CHECK_PATTERNS = [
   '**/docs/adr/**',
   '.anchor/**',
   'tests/**',
+  '**/tests/**',
   'test/**',
+  '**/test/**',
+  '__tests__/**',
+  '**/__tests__/**',
   '**/*.test.*',
   '**/*.spec.*',
 ];
+
+export function splitIdentifierWords(identifier: string): string[] {
+  const splitAcronyms = identifier.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
+  const splitCamel = splitAcronyms.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+  return splitCamel
+    .split(/[^a-zA-Z0-9]+/)
+    .map((w) => w.toLowerCase())
+    .filter(Boolean);
+}
 
 function escapeRegex(literal: string): string {
   return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -32,10 +60,8 @@ function tokenizeLine(line: string): Set<string> {
   const rawWords = line.split(/[^a-zA-Z0-9]+/).filter(Boolean);
   for (const word of rawWords) {
     tokens.add(word.toLowerCase());
-    const splitAcronyms = word.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
-    const parts = splitAcronyms.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(' ');
-    for (const part of parts) {
-      if (part) tokens.add(part.toLowerCase());
+    for (const part of splitIdentifierWords(word)) {
+      tokens.add(part);
     }
   }
   return tokens;
@@ -77,15 +103,19 @@ function compileAvoidedTerm(avoided: string, termName: string, source: string, p
   };
 }
 
-function lineContainsCompiledTerm(line: string, entry: CompiledAvoidedTerm): boolean {
+function lineContainsCompiledTerm(
+  line: string,
+  entry: CompiledAvoidedTerm,
+  getTokens: () => Set<string>,
+): boolean {
   if (entry.singleToken) {
-    return tokenizeLine(line).has(entry.singleToken);
+    return getTokens().has(entry.singleToken);
   }
   if (entry.phraseRegex && entry.phraseRegex.test(line)) {
     return true;
   }
   if (entry.joinedCompact) {
-    return tokenizeLine(line).has(entry.joinedCompact);
+    return getTokens().has(entry.joinedCompact);
   }
   return false;
 }
@@ -93,9 +123,20 @@ function lineContainsCompiledTerm(line: string, entry: CompiledAvoidedTerm): boo
 function compilePattern(raw: string, ruleName: string): RegExp {
   const regexLiteral = raw.match(/^\/(.+)\/([dgimsuvy]*)$/);
   if (regexLiteral) {
+    const source = regexLiteral[1];
+    if (source.length > MAX_REGEX_LENGTH) {
+      throw new Error(
+        `Regex "${raw}" in invariant "${ruleName}" exceeds maximum length of ${MAX_REGEX_LENGTH} characters.`,
+      );
+    }
+    if (/([+*}]\s*)[+*{]/.test(source) || /\([^()]*[+*][^()]*\)[+*{]/.test(source)) {
+      throw new Error(
+        `Unsafe nested-quantifier regex "${raw}" in invariant "${ruleName}" rejected to prevent catastrophic backtracking.`,
+      );
+    }
     try {
       const flags = regexLiteral[2].replace(/[gy]/g, '');
-      return new RegExp(regexLiteral[1], flags);
+      return new RegExp(source, flags);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       throw new Error(`Invalid regex "${raw}" in invariant "${ruleName}": ${msg}`);
@@ -137,10 +178,10 @@ function isLineSuppressed(lines: string[], lineIndex: number, ruleName: string):
 function findUnsuppressedLine(
   lines: string[],
   ruleName: string,
-  predicate: (line: string) => boolean,
+  predicate: (line: string, lineIndex: number) => boolean,
 ): number | undefined {
   for (let i = 0; i < lines.length; i++) {
-    if (predicate(lines[i]) && !isLineSuppressed(lines, i, ruleName)) {
+    if (predicate(lines[i], i) && !isLineSuppressed(lines, i, ruleName)) {
       return i + 1;
     }
   }
@@ -154,10 +195,22 @@ function resolveInsideRoot(rootDir: string, rawFile: string): { fullPath: string
   if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
     return null;
   }
+  if (existsSync(fullPath)) {
+    try {
+      const realRoot = realpathSync(resolvedRoot);
+      const realFull = realpathSync(fullPath);
+      const realRel = relative(realRoot, realFull);
+      if (!realRel || realRel.startsWith('..') || isAbsolute(realRel)) {
+        return null;
+      }
+    } catch {
+      return null;
+    }
+  }
   return { fullPath, relPath: normalizeRelPath(rel) };
 }
 
-function isBinaryBuffer(buf: Buffer): boolean {
+export function isBinaryBuffer(buf: Buffer): boolean {
   const limit = Math.min(buf.length, 8192);
   for (let i = 0; i < limit; i++) {
     if (buf[i] === 0) return true;
@@ -217,7 +270,7 @@ export async function checkDrift(
     if (!resolved || !existsSync(resolved.fullPath)) continue;
 
     const info = await stat(resolved.fullPath);
-    if (!info.isFile()) continue;
+    if (!info.isFile() || info.size > MAX_FILE_SIZE_BYTES) continue;
     if (BINARY_EXTENSIONS.has(extname(resolved.fullPath).toLowerCase())) continue;
 
     const rawBuf = await readFile(resolved.fullPath);
@@ -262,10 +315,22 @@ export async function checkDrift(
     if (SKIP_GLOSSARY_CHECK_PATTERNS.some((pat) => matchesGlob(file, pat))) continue;
 
     const activeTerms = resolveTermsForPaths(index.terms, [file]);
+    const lineTokensCache = new Map<number, Set<string>>();
+    const getLineTokens = (lineIndex: number): Set<string> => {
+      let tokens = lineTokensCache.get(lineIndex);
+      if (!tokens) {
+        tokens = tokenizeLine(lines[lineIndex]);
+        lineTokensCache.set(lineIndex, tokens);
+      }
+      return tokens;
+    };
+
     for (const term of activeTerms) {
       const entries = compiledTermsByTerm.get(term) ?? [];
       for (const entry of entries) {
-        const line = findUnsuppressedLine(lines, entry.termName, (l) => lineContainsCompiledTerm(l, entry));
+        const line = findUnsuppressedLine(lines, entry.termName, (l, idx) =>
+          lineContainsCompiledTerm(l, entry, () => getLineTokens(idx)),
+        );
         if (line !== undefined) {
           issues.push({
             kind: 'avoided-term',

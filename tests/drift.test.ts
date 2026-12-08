@@ -208,4 +208,17 @@ describe('checkDrift', () => {
       source: 'src/billing/GLOSSARY.md',
     });
   });
+
+  it('rejects unsafe nested-quantifier regex patterns in invariants', async () => {
+    mkdirSync(join(root, '.anchor'), { recursive: true });
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(
+      join(root, '.anchor', 'invariants.md'),
+      `## Bad regex\n- **paths**: \`src/**\`\n- **forbid**: \`/(a+)+$/\`\n- **reason**: ReDoS test.\n`,
+    );
+    writeFileSync(join(root, 'src', 'app.ts'), `const x = 'aaaaaaaaaaaaaaaaaaaaaaaaa!';\n`);
+
+    const index = await loadAnchor(root);
+    await expect(checkDrift(root, index, ['src/app.ts'])).rejects.toThrow(/nested-quantifier/i);
+  });
 });

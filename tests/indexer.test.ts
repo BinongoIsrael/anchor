@@ -186,4 +186,36 @@ describe('loadAnchor', () => {
     expect(otherContext.terms[0].avoid).toEqual(['Profile']);
     expect(otherContext.decisions).toHaveLength(0);
   });
+
+  it('strips backticks and quotes from _Avoid_ terms in GLOSSARY.md', async () => {
+    writeFileSync(
+      join(root, 'GLOSSARY.md'),
+      `# App\n\n**Workspace**:\nA customer container.\n_Avoid_: \`Org\`, "Tenant", 'Account'\n`,
+    );
+
+    const index = await loadAnchor(root);
+    expect(index.terms).toHaveLength(1);
+    expect(index.terms[0].avoid).toEqual(['Org', 'Tenant', 'Account']);
+  });
+
+  it('rejects GLOSSARY-MAP.md links that traverse outside rootDir', async () => {
+    const outerDir = mkdtempSync(join(tmpdir(), 'anchor-outer-'));
+    try {
+      writeFileSync(
+        join(outerDir, 'GLOSSARY.md'),
+        `# Secret\n\n**Leak**:\nOutside root.\n_Avoid_: Escape\n`,
+      );
+      const repoDir = join(outerDir, 'repo');
+      mkdirSync(repoDir, { recursive: true });
+      writeFileSync(
+        join(repoDir, 'GLOSSARY-MAP.md'),
+        `# Map\n\n- [Outside](../GLOSSARY.md)\n- [Abs](${join(outerDir, 'GLOSSARY.md').replace(/\\/g, '/')})\n`,
+      );
+
+      const index = await loadAnchor(repoDir);
+      expect(index.terms).toHaveLength(0);
+    } finally {
+      rmSync(outerDir, { recursive: true, force: true });
+    }
+  });
 });

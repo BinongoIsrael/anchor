@@ -1,7 +1,9 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
-import { basename, dirname, join, relative } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { AnchorIndex, Decision, Invariant, Term } from './types.js';
+
+const globRegexCache = new Map<string, RegExp>();
 
 export function toPosix(p: string): string {
   return p.replace(/\\/g, '/');
@@ -22,32 +24,37 @@ export function matchesGlob(filePath: string, pattern: string): boolean {
     return true;
   }
 
-  let regex = '^';
-  for (let i = 0; i < normalizedPattern.length; i++) {
-    const ch = normalizedPattern[i];
-    if (ch === '*') {
-      if (normalizedPattern[i + 1] === '*') {
-        if (normalizedPattern[i + 2] === '/') {
-          regex += '(?:.*/)?';
-          i += 2;
+  let compiled = globRegexCache.get(normalizedPattern);
+  if (!compiled) {
+    let regex = '^';
+    for (let i = 0; i < normalizedPattern.length; i++) {
+      const ch = normalizedPattern[i];
+      if (ch === '*') {
+        if (normalizedPattern[i + 1] === '*') {
+          if (normalizedPattern[i + 2] === '/') {
+            regex += '(?:.*/)?';
+            i += 2;
+          } else {
+            regex += '.*';
+            i += 1;
+          }
         } else {
-          regex += '.*';
-          i += 1;
+          regex += '[^/]*';
         }
+      } else if (ch === '?') {
+        regex += '[^/]';
+      } else if ('\\^$.|+()[]{}'.includes(ch)) {
+        regex += '\\' + ch;
       } else {
-        regex += '[^/]*';
+        regex += ch;
       }
-    } else if (ch === '?') {
-      regex += '[^/]';
-    } else if ('\\^$.|+()[]{}'.includes(ch)) {
-      regex += '\\' + ch;
-    } else {
-      regex += ch;
     }
+    regex += '$';
+    compiled = new RegExp(regex);
+    globRegexCache.set(normalizedPattern, compiled);
   }
-  regex += '$';
 
-  return new RegExp(regex).test(normalizedPath);
+  return compiled.test(normalizedPath);
 }
 
 function matchesAnyGlob(filePaths: string[], patterns: string[]): boolean {
@@ -107,6 +114,18 @@ function parseFrontmatter(content: string): { meta: Record<string, string[]>; bo
   return { meta, body: match[2] };
 }
 
+function stripWrappingDelimiters(val: string): string {
+  let current = val.trim();
+  while (
+    (current.startsWith('`') && current.endsWith('`') && current.length >= 2) ||
+    (current.startsWith('"') && current.endsWith('"') && current.length >= 2) ||
+    (current.startsWith("'") && current.endsWith("'") && current.length >= 2)
+  ) {
+    current = current.slice(1, -1).trim();
+  }
+  return current;
+}
+
 /**
  * Parse a GLOSSARY.md file into canonical Terms.
  */
@@ -126,7 +145,7 @@ export function parseGlossary(content: string, source: string, scopedPaths?: str
     const avoid = avoidMatch
       ? avoidMatch[1]
           .split(',')
-          .map((s) => s.trim())
+          .map(stripWrappingDelimiters)
           .filter(Boolean)
       : [];
 
@@ -270,51 +289,75 @@ export function resolveTermsForPaths(terms: Term[], targetPaths: string[]): Term
   return [...byName.values()];
 }
 
+function isPathInsideRoot(resolvedRoot: string, candidatePath: string): boolean {
+  const rel = relative(resolvedRoot, candidatePath);
+  if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
+    return false;
+  }
+  if (existsSync(candidatePath)) {
+    try {
+      const realRoot = realpathSync(resolvedRoot);
+      const realCandidate = realpathSync(candidatePath);
+      const realRel = relative(realRoot, realCandidate);
+      if (!realRel || realRel.startsWith('..') || isAbsolute(realRel)) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Load all Terms, Decisions, and Invariants from a repository root.
  */
 export async function loadAnchor(rootDir: string): Promise<AnchorIndex> {
+  const resolvedRoot = resolve(rootDir);
   const terms: Term[] = [];
   const decisions: Decision[] = [];
   const invariants: Invariant[] = [];
 
-  const glossaryPath = join(rootDir, 'GLOSSARY.md');
+  const glossaryPath = join(resolvedRoot, 'GLOSSARY.md');
   if (existsSync(glossaryPath)) {
     const content = await readFile(glossaryPath, 'utf8');
     terms.push(...parseGlossary(content, 'GLOSSARY.md'));
   }
 
-  const adrFiles = await collectMarkdownFiles(join(rootDir, 'docs', 'adr'));
+  const adrFiles = await collectMarkdownFiles(join(resolvedRoot, 'docs', 'adr'));
   for (const file of adrFiles.sort()) {
     const content = await readFile(file, 'utf8');
-    decisions.push(parseAdr(content, relative(rootDir, file)));
+    decisions.push(parseAdr(content, relative(resolvedRoot, file)));
   }
 
-  const glossaryMapPath = join(rootDir, 'GLOSSARY-MAP.md');
+  const glossaryMapPath = join(resolvedRoot, 'GLOSSARY-MAP.md');
   if (existsSync(glossaryMapPath)) {
     const mapContent = await readFile(glossaryMapPath, 'utf8');
     const contextGlossaries = parseGlossaryMapLinks(mapContent);
 
     for (const relGlossary of contextGlossaries) {
-      if (relGlossary === 'GLOSSARY.md') continue;
-      const fullGlossary = join(rootDir, relGlossary);
-      if (!existsSync(fullGlossary)) continue;
+      if (relGlossary === 'GLOSSARY.md' || isAbsolute(relGlossary)) continue;
+      const fullGlossary = resolve(resolvedRoot, relGlossary);
+      if (!isPathInsideRoot(resolvedRoot, fullGlossary) || !existsSync(fullGlossary)) continue;
 
-      const contextDir = normalizeRelPath(dirname(relGlossary));
+      const safeRelGlossary = toPosix(relative(resolvedRoot, fullGlossary));
+      const contextDir = normalizeRelPath(dirname(safeRelGlossary));
       const contextScope = contextDir && contextDir !== '.' ? [`${contextDir}/**`] : ['**/*'];
       const content = await readFile(fullGlossary, 'utf8');
-      terms.push(...parseGlossary(content, relGlossary, contextScope));
+      terms.push(...parseGlossary(content, safeRelGlossary, contextScope));
 
-      const contextAdrDir = join(rootDir, contextDir, 'docs', 'adr');
-      const contextAdrs = await collectMarkdownFiles(contextAdrDir);
-      for (const adrFile of contextAdrs.sort()) {
-        const adrContent = await readFile(adrFile, 'utf8');
-        decisions.push(parseAdr(adrContent, relative(rootDir, adrFile), contextScope));
+      const contextAdrDir = resolve(resolvedRoot, contextDir, 'docs', 'adr');
+      if (isPathInsideRoot(resolvedRoot, contextAdrDir)) {
+        const contextAdrs = await collectMarkdownFiles(contextAdrDir);
+        for (const adrFile of contextAdrs.sort()) {
+          const adrContent = await readFile(adrFile, 'utf8');
+          decisions.push(parseAdr(adrContent, relative(resolvedRoot, adrFile), contextScope));
+        }
       }
     }
   }
 
-  const invariantsPath = join(rootDir, '.anchor', 'invariants.md');
+  const invariantsPath = join(resolvedRoot, '.anchor', 'invariants.md');
   if (existsSync(invariantsPath)) {
     const content = await readFile(invariantsPath, 'utf8');
     invariants.push(...parseInvariants(content, '.anchor/invariants.md'));

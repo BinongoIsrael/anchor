@@ -1,7 +1,16 @@
 #!/usr/bin/env node
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { renderPixelAnchor } from './banner.js';
-import { formatIssues, initRepo, parseCheckArgs, runCheck, shouldFailCheck } from './cli.js';
+import {
+  formatDiscoveryReport,
+  formatIssues,
+  initRepo,
+  parseCheckArgs,
+  parseDiscoverArgs,
+  runCheck,
+  runDiscover,
+  shouldFailCheck,
+} from './cli.js';
 import { createAnchorServer } from './server.js';
 
 async function main(): Promise<void> {
@@ -15,11 +24,31 @@ async function main(): Promise<void> {
       console.log('Anchor already initialized; no files overwritten.');
     } else {
       console.log(`Initialized Anchor:\n${created.map((f) => `- ${f}`).join('\n')}`);
+      console.log('\nNext step: run "anchor discover" to scan your repo for suggested Terms, Decisions, and Invariants.');
     }
     return;
   }
 
+  if (command === 'discover') {
+    if (args.includes('--help') || args.includes('-h')) {
+      console.log(
+        `Usage:\n  anchor discover [--json] [--max-files N]\n\nScan the repository for suggested Terms, Decisions, and Invariants.`,
+      );
+      return;
+    }
+    const parsed = parseDiscoverArgs(args);
+    const report = await runDiscover(rootDir, { maxFiles: parsed.maxFiles });
+    console.log(formatDiscoveryReport(report, parsed.format));
+    return;
+  }
+
   if (command === 'check') {
+    if (args.includes('--help') || args.includes('-h')) {
+      console.log(
+        `Usage:\n  anchor check [--strict] [--staged | --diff [ref]] [files...]\n\nCheck files for drift against active Terms, Decisions, and Invariants.`,
+      );
+      return;
+    }
     const parsed = parseCheckArgs(args);
     const issues = await runCheck(rootDir, parsed.files, {
       mode: parsed.mode,
@@ -32,7 +61,7 @@ async function main(): Promise<void> {
 
   if (command === '--help' || command === '-h') {
     console.log(
-      `anchor - Prevent AI coding agent context and decision drift\n\nUsage:\n  anchor           Start the MCP server over stdio\n  anchor mcp       Start the MCP server over stdio\n  anchor init      Scaffold GLOSSARY.md, docs/adr/, and .anchor/invariants.md\n  anchor check [--strict] [--staged | --diff [ref]] [files...]  Check files for drift`,
+      `anchor - Prevent AI coding agent context and decision drift\n\nUsage:\n  anchor           Start the MCP server over stdio\n  anchor mcp       Start the MCP server over stdio\n  anchor init      Scaffold GLOSSARY.md, docs/adr/, and .anchor/invariants.md\n  anchor discover [--json] [--max-files N]  Scan repo for suggested Terms, Decisions, and Invariants\n  anchor check [--strict] [--staged | --diff [ref]] [files...]  Check files for drift`,
     );
     return;
   }
@@ -49,6 +78,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error(err);
+  console.error(err instanceof Error ? err.message : String(err));
   process.exit(1);
 });

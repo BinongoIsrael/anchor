@@ -42,3 +42,66 @@ export interface DriftIssue {
   message: string;
   source: string;
 }
+
+export type SetupState = 'uninitialized' | 'starter' | 'configured';
+
+export interface BootstrapHint {
+  status: Exclude<SetupState, 'configured'>;
+  message: string;
+  nextSteps: string[];
+}
+
+export interface AnchorSetupAssessment {
+  status: SetupState;
+  needsBootstrap: boolean;
+  hint?: BootstrapHint;
+}
+
+export interface DirectorySummary {
+  path: string;
+  fileCount: number;
+}
+
+export interface SynonymOccurrence {
+  word: string;
+  count: number;
+  sampleFiles: string[];
+}
+
+export interface SynonymCluster {
+  family: string;
+  matches: SynonymOccurrence[];
+  suggestedQuestion: string;
+}
+
+export interface InvariantSuggestion {
+  name: string;
+  paths: string[];
+  forbid: string[];
+  require?: string[];
+  severity: Severity;
+  reason: string;
+  evidenceCount: number;
+  sampleFiles: string[];
+}
+
+export interface DecisionPrompt {
+  title: string;
+  signal: string;
+  question: string;
+}
+
+export interface DiscoverOptions {
+  maxFiles?: number;
+  maxBytesPerFile?: number;
+}
+
+export interface DiscoveryReport {
+  scannedFiles: number;
+  truncated: boolean;
+  setup: AnchorSetupAssessment;
+  topDirectories: DirectorySummary[];
+  synonymClusters: SynonymCluster[];
+  invariantSuggestions: InvariantSuggestion[];
+  decisionPrompts: DecisionPrompt[];
+}

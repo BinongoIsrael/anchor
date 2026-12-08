@@ -1,12 +1,27 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { runCheck } from './cli.js';
+import { assessAnchorSetup } from './discover.js';
 import { loadAnchor, queryAnchor } from './indexer.js';
 
+function readPackageVersion(): string {
+  try {
+    const pkgPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
+    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { version?: string };
+    return pkg.version ?? '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+}
+
+const SERVER_VERSION = readPackageVersion();
+
 function assertRootExists(rootDir: string): void {
-  if (!existsSync(rootDir)) {
-    throw new Error(`Repository root does not exist: ${rootDir}`);
+  if (!existsSync(rootDir) || !statSync(rootDir).isDirectory()) {
+    throw new Error(`Repository root is not an existing directory: ${rootDir}`);
   }
 }
 
@@ -24,7 +39,7 @@ function errorResult(err: unknown) {
 export function createAnchorServer(defaultRoot = process.cwd()): McpServer {
   const server = new McpServer({
     name: 'anchor',
-    version: '0.1.0',
+    version: SERVER_VERSION,
   });
 
   server.registerTool(
@@ -50,9 +65,13 @@ export function createAnchorServer(defaultRoot = process.cwd()): McpServer {
         assertRootExists(root);
         const index = await loadAnchor(root);
         const filtered = queryAnchor(index, paths);
+        const setup = assessAnchorSetup(index);
+        const payload = setup.hint
+          ? { ...filtered, bootstrapHint: setup.hint }
+          : filtered;
 
         return {
-          content: [{ type: 'text', text: JSON.stringify(filtered, null, 2) }],
+          content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

@@ -43,6 +43,24 @@ describe('git-aware Drift Check', () => {
       baseRef: 'HEAD~1',
       files: [],
     });
+    expect(() => parseCheckArgs(['--unknown-flag'])).toThrow(/Unknown check option/i);
+    expect(() => parseCheckArgs(['-x'])).toThrow(/Unknown check option/i);
+  });
+
+  it('rejects baseRef option injection and invalid refs', async () => {
+    git(root, 'init', '-b', 'main');
+    git(root, 'config', 'user.email', 'test@example.com');
+    git(root, 'config', 'user.name', 'Test User');
+    writeFileSync(join(root, 'a.ts'), 'export const a = 1;\n');
+    git(root, 'add', '.');
+    git(root, 'commit', '-m', 'init');
+
+    await expect(getGitChangedFiles(root, 'diff', '--output=/tmp/pwned')).rejects.toThrow(
+      /Invalid git ref/i,
+    );
+    await expect(getGitChangedFiles(root, 'diff', 'main --cached')).rejects.toThrow(
+      /Invalid git ref/i,
+    );
   });
 
   it('throws a clear error when run in a non-git directory', async () => {

@@ -1,29 +1,16 @@
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import {
+  discoverRepoSignals,
+  formatDiscoveryReport,
+  STARTER_GLOSSARY,
+  STARTER_INVARIANTS,
+} from './discover.js';
 import { checkDrift, checkStaleScopes, discoverRepoFiles } from './drift.js';
 import { getGitChangedFiles, type CheckMode } from './git.js';
 import { loadAnchor } from './indexer.js';
-import type { DriftIssue } from './types.js';
-
-const STARTER_GLOSSARY = `# Project Glossary
-
-Canonical domain terms for this repository.
-
-## Language
-
-**ExampleTerm**:
-Replace this with your first domain term.
-_Avoid_: SynonymA, SynonymB
-`;
-
-const STARTER_INVARIANTS = `# Invariants
-
-## No console.log in source files
-- **paths**: \`src/**/*.ts\`
-- **forbid**: \`/console\\.log\\(/\`
-- **reason**: Use a structured logger or explicit stderr output instead of console.log.
-`;
+import type { DiscoverOptions, DiscoveryReport, DriftIssue } from './types.js';
 
 /**
  * Scaffold starter Anchor files without overwriting existing ones.
@@ -92,6 +79,11 @@ export function parseCheckArgs(args: string[]): ParsedCheckArgs {
     } else if (arg.startsWith('--diff=')) {
       mode = 'diff';
       baseRef = arg.slice('--diff='.length) || undefined;
+    } else if (arg === '--') {
+      files.push(...args.slice(i + 1));
+      break;
+    } else if (arg.startsWith('-')) {
+      throw new Error(`Unknown check option: ${arg}`);
     } else {
       files.push(arg);
     }
@@ -150,3 +142,57 @@ export function formatIssues(issues: DriftIssue[]): string {
     })
     .join('\n');
 }
+
+export interface ParsedDiscoverArgs {
+  format: 'text' | 'json';
+  maxFiles?: number;
+}
+
+/**
+ * Parse CLI arguments for `anchor discover`.
+ */
+export function parseDiscoverArgs(args: string[]): ParsedDiscoverArgs {
+  let format: 'text' | 'json' = 'text';
+  let maxFiles: number | undefined;
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--json') {
+      format = 'json';
+    } else if (arg === '--max-files') {
+      const next = args[i + 1];
+      if (!next) {
+        throw new Error('Missing value for --max-files (expected a positive integer).');
+      }
+      const parsed = Number.parseInt(next, 10);
+      if (!Number.isFinite(parsed) || parsed <= 0 || String(parsed) !== next.trim()) {
+        throw new Error(`Invalid --max-files value "${next}" (expected a positive integer).`);
+      }
+      maxFiles = parsed;
+      i += 1;
+    } else if (arg.startsWith('--max-files=')) {
+      const raw = arg.slice('--max-files='.length).trim();
+      const parsed = Number.parseInt(raw, 10);
+      if (!Number.isFinite(parsed) || parsed <= 0 || String(parsed) !== raw) {
+        throw new Error(`Invalid --max-files value "${raw}" (expected a positive integer).`);
+      }
+      maxFiles = parsed;
+    } else {
+      throw new Error(`Unknown discover option: ${arg}`);
+    }
+  }
+
+  return { format, maxFiles };
+}
+
+/**
+ * Run repository discovery to suggest Terms, Decisions, and Invariants.
+ */
+export async function runDiscover(
+  rootDir: string,
+  options: DiscoverOptions = {},
+): Promise<DiscoveryReport> {
+  return discoverRepoSignals(rootDir, options);
+}
+
+export { formatDiscoveryReport };

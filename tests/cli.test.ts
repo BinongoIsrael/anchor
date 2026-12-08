@@ -71,7 +71,21 @@ describe('CLI helpers & MCP server', () => {
       arguments: { paths: ['src/bad.ts'] },
     });
     const contextText = (contextRes.content as Array<{ type: string; text: string }>)[0].text;
-    expect(JSON.parse(contextText).invariants).toHaveLength(1);
+    const contextJson = JSON.parse(contextText);
+    expect(contextJson.invariants).toHaveLength(1);
+    expect(contextJson.bootstrapHint?.status).toBe('starter');
+
+    // Once a real domain Term is added, bootstrapHint should disappear.
+    writeFileSync(
+      join(root, 'GLOSSARY.md'),
+      '# Glossary\n\n**Workspace**:\nA customer container.\n_Avoid_: Org\n',
+    );
+    const configuredRes = await client.callTool({
+      name: 'get_context',
+      arguments: { paths: ['src/bad.ts'] },
+    });
+    const configuredText = (configuredRes.content as Array<{ type: string; text: string }>)[0].text;
+    expect(JSON.parse(configuredText).bootstrapHint).toBeUndefined();
 
     const driftRes = await client.callTool({
       name: 'check_drift',
