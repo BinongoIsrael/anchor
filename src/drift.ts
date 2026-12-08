@@ -145,11 +145,17 @@ function compilePattern(raw: string, ruleName: string): RegExp {
   return new RegExp(escapeRegex(raw));
 }
 
-function matchesSuppressionDirective(line: string, directive: 'anchor-ignore' | 'anchor-ignore-next-line', ruleName: string): boolean {
+function matchesSuppressionDirective(
+  line: string,
+  directive: 'anchor-ignore' | 'anchor-ignore-next-line' | 'anchor-ignore-file',
+  ruleName: string,
+): boolean {
   const pattern =
     directive === 'anchor-ignore-next-line'
       ? /\banchor-ignore-next-line(?:\s*:\s*([^\r\n]+))?/i
-      : /\banchor-ignore(?!-next-line)(?:\s*:\s*([^\r\n]+))?/i;
+      : directive === 'anchor-ignore-file'
+        ? /\banchor-ignore-file(?:\s*:\s*([^\r\n]+))?/i
+        : /\banchor-ignore(?!-(?:next-line|file)\b)(?:\s*:\s*([^\r\n]+))?/i;
 
   const match = line.match(pattern);
   if (!match) return false;
@@ -165,6 +171,10 @@ function matchesSuppressionDirective(line: string, directive: 'anchor-ignore' | 
   return targets.includes(ruleName.toLowerCase());
 }
 
+function isFileSuppressed(lines: string[], ruleName: string): boolean {
+  return lines.some((line) => matchesSuppressionDirective(line, 'anchor-ignore-file', ruleName));
+}
+
 function isLineSuppressed(lines: string[], lineIndex: number, ruleName: string): boolean {
   if (matchesSuppressionDirective(lines[lineIndex], 'anchor-ignore', ruleName)) {
     return true;
@@ -175,17 +185,18 @@ function isLineSuppressed(lines: string[], lineIndex: number, ruleName: string):
   return false;
 }
 
-function findUnsuppressedLine(
+function findUnsuppressedLines(
   lines: string[],
   ruleName: string,
   predicate: (line: string, lineIndex: number) => boolean,
-): number | undefined {
+): number[] {
+  const matched: number[] = [];
   for (let i = 0; i < lines.length; i++) {
     if (predicate(lines[i], i) && !isLineSuppressed(lines, i, ruleName)) {
-      return i + 1;
+      matched.push(i + 1);
     }
   }
-  return undefined;
+  return matched;
 }
 
 function resolveInsideRoot(rootDir: string, rawFile: string): { fullPath: string; relPath: string } | null {
@@ -284,8 +295,8 @@ export async function checkDrift(
       if (!inv.paths.some((pat) => matchesGlob(file, pat))) continue;
 
       for (const { raw, regex } of forbid) {
-        const line = findUnsuppressedLine(lines, inv.name, (l) => regex.test(l));
-        if (line !== undefined) {
+        const matchedLines = findUnsuppressedLines(lines, inv.name, (l) => regex.test(l));
+        for (const line of matchedLines) {
           issues.push({
             kind: 'forbidden-pattern',
             severity: inv.severity,
@@ -299,7 +310,7 @@ export async function checkDrift(
       }
 
       for (const { raw, regex } of require) {
-        if (!regex.test(content)) {
+        if (!isFileSuppressed(lines, inv.name) && !regex.test(content)) {
           issues.push({
             kind: 'missing-required-pattern',
             severity: inv.severity,
@@ -328,10 +339,10 @@ export async function checkDrift(
     for (const term of activeTerms) {
       const entries = compiledTermsByTerm.get(term) ?? [];
       for (const entry of entries) {
-        const line = findUnsuppressedLine(lines, entry.termName, (l, idx) =>
+        const matchedLines = findUnsuppressedLines(lines, entry.termName, (l, idx) =>
           lineContainsCompiledTerm(l, entry, () => getLineTokens(idx)),
         );
-        if (line !== undefined) {
+        for (const line of matchedLines) {
           issues.push({
             kind: 'avoided-term',
             severity: 'error',

@@ -38,7 +38,10 @@ AI coding agents forget project conventions, invent conflicting domain terms, an
 ### 1. Run via `npx` or Build & Link Locally
 ```bash
 npx @saksia/anchor init
+npx @saksia/anchor discover
 npx @saksia/anchor check
+npx @saksia/anchor check --json
+npx @saksia/anchor check --sarif
 ```
 Or from source:
 ```bash
@@ -46,6 +49,7 @@ npm install
 npm run build
 npm link
 anchor init
+anchor discover
 anchor check
 ```
 
@@ -74,7 +78,7 @@ In repositories containing `GLOSSARY.md`, `docs/adr/`, or `.anchor/invariants.md
 ## 🗺️ Architecture & Roadmap
 
 1. **Markdown Indexer** (`src/indexer.ts`): Parses `GLOSSARY.md`, `docs/adr/*.md`, and `.anchor/invariants.md` (with optional `paths:` / `scope:` glob tags) into an in-RAM index.
-2. **Drift Engine** (`src/drift.ts`): Deterministic regex and camelCase-aware token checks with binary/path safety.
-3. **MCP Server** (`src/server.ts` via `src/index.ts`): Exposes `get_context` and `check_drift` tools over stdio.
-4. **CLI & Agent Skill** (`src/cli.ts`, `src/banner.ts`, `skills/anchor/SKILL.md`): Runs `anchor init` and `anchor check` locally or in CI.
+2. **Drift Engine** (`src/drift.ts`): Deterministic regex and camelCase-aware token checks reporting every unsuppressed violation per file, with `anchor-ignore`, `anchor-ignore-next-line`, and `anchor-ignore-file` (for `require` rules) Suppressions plus binary/path safety.
+3. **MCP Server** (`src/server.ts` via `src/index.ts`): Exposes `get_context`, `check_drift`, and `discover_signals` tools over stdio.
+4. **CLI & Agent Skill** (`src/cli.ts`, `src/banner.ts`, `skills/anchor/SKILL.md`): Runs `anchor init`, `anchor discover`, and `anchor check` (supporting `--json` and `--sarif` 2.1.0 output) locally or in CI.
 5. **v0.2 Tracked Issues**: Git-aware `--staged`/`--diff` (#1), `GLOSSARY-MAP.md` multi-context (#2), `severity` + inline `anchor-ignore` Suppressions (#3), Decision lifecycle & stale-path warnings (#4), and GitHub Actions CI + npm/npx release (#5).

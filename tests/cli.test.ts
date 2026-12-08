@@ -4,7 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { initRepo, runCheck, formatIssues, shouldFailCheck } from '../src/cli.js';
+import {
+  initRepo,
+  runCheck,
+  formatIssues,
+  formatIssuesJson,
+  formatIssuesSarif,
+  parseCheckArgs,
+  shouldFailCheck,
+} from '../src/cli.js';
 import { ANCHOR_PIXEL_GRID, renderPixelAnchor } from '../src/banner.js';
 import { createAnchorServer } from '../src/server.js';
 
@@ -94,6 +102,15 @@ describe('CLI helpers & MCP server', () => {
     const driftText = (driftRes.content as Array<{ type: string; text: string }>)[0].text;
     expect(JSON.parse(driftText).issueCount).toBe(1);
 
+    const discoverRes = await client.callTool({
+      name: 'discover_signals',
+      arguments: { maxFiles: 50 },
+    });
+    const discoverText = (discoverRes.content as Array<{ type: string; text: string }>)[0].text;
+    const discoverJson = JSON.parse(discoverText);
+    expect(discoverJson.scannedFiles).toBe(1);
+    expect(discoverJson.setup.status).toBe('configured');
+
     const errRes = await client.callTool({
       name: 'check_drift',
       arguments: { rootDir: join(root, 'does-not-exist') },
@@ -101,6 +118,69 @@ describe('CLI helpers & MCP server', () => {
     expect(errRes.isError).toBe(true);
 
     await client.close();
+  });
+
+  it('parses --json and --sarif flags and formats valid JSON and SARIF 2.1.0 output', () => {
+    expect(parseCheckArgs(['--json', 'src/a.ts']).format).toBe('json');
+    expect(parseCheckArgs(['--sarif', '--strict']).format).toBe('sarif');
+    expect(parseCheckArgs(['src/a.ts']).format).toBe('text');
+
+    const issues = [
+      {
+        kind: 'forbidden-pattern' as const,
+        severity: 'error' as const,
+        file: 'src/a.ts',
+        line: 3,
+        rule: 'No console.log',
+        message: 'Matched forbidden pattern.',
+        source: '.anchor/invariants.md',
+      },
+      {
+        kind: 'missing-required-pattern' as const,
+        severity: 'warn' as const,
+        file: 'src/b.ts',
+        rule: 'Validate API',
+        message: 'Missing required pattern.',
+        source: '.anchor/invariants.md',
+      },
+    ];
+
+    const jsonOut = JSON.parse(formatIssuesJson(issues));
+    expect(jsonOut.issueCount).toBe(2);
+    expect(jsonOut.issues).toHaveLength(2);
+
+    const sarif = JSON.parse(formatIssuesSarif(issues));
+    expect(sarif.version).toBe('2.1.0');
+    expect(sarif.runs).toHaveLength(1);
+    expect(sarif.runs[0].tool.driver.name).toBe('anchor');
+    expect(sarif.runs[0].tool.driver.rules.map((r: { id: string }) => r.id)).toEqual([
+      'No console.log',
+      'Validate API',
+    ]);
+    expect(sarif.runs[0].results).toHaveLength(2);
+    expect(sarif.runs[0].results[0]).toMatchObject({
+      ruleId: 'No console.log',
+      level: 'error',
+      locations: [
+        {
+          physicalLocation: {
+            artifactLocation: { uri: 'src/a.ts' },
+            region: { startLine: 3 },
+          },
+        },
+      ],
+    });
+    expect(sarif.runs[0].results[1]).toMatchObject({
+      ruleId: 'Validate API',
+      level: 'warning',
+      locations: [
+        {
+          physicalLocation: {
+            artifactLocation: { uri: 'src/b.ts' },
+          },
+        },
+      ],
+    });
   });
 
   it('renderPixelAnchor renders an 8-line half-block anchor in color and monochrome modes', () => {

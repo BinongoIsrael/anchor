@@ -29,18 +29,21 @@ describe('git-aware Drift Check', () => {
       strict: true,
       mode: 'staged',
       baseRef: undefined,
+      format: 'text',
       files: [],
     });
     expect(parseCheckArgs(['--diff', 'main'])).toEqual({
       strict: false,
       mode: 'diff',
       baseRef: 'main',
+      format: 'text',
       files: [],
     });
     expect(parseCheckArgs(['--diff=HEAD~1'])).toEqual({
       strict: false,
       mode: 'diff',
       baseRef: 'HEAD~1',
+      format: 'text',
       files: [],
     });
     expect(() => parseCheckArgs(['--unknown-flag'])).toThrow(/Unknown check option/i);

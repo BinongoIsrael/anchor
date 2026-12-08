@@ -47,10 +47,13 @@ export interface CheckOptions {
   baseRef?: string;
 }
 
+export type CheckOutputFormat = 'text' | 'json' | 'sarif';
+
 export interface ParsedCheckArgs {
   strict: boolean;
   mode: CheckMode;
   baseRef?: string;
+  format: CheckOutputFormat;
   files: string[];
 }
 
@@ -61,12 +64,17 @@ export function parseCheckArgs(args: string[]): ParsedCheckArgs {
   let strict = false;
   let mode: CheckMode = 'all';
   let baseRef: string | undefined;
+  let format: CheckOutputFormat = 'text';
   const files: string[] = [];
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--strict') {
       strict = true;
+    } else if (arg === '--json') {
+      format = 'json';
+    } else if (arg === '--sarif') {
+      format = 'sarif';
     } else if (arg === '--staged') {
       mode = 'staged';
     } else if (arg === '--diff') {
@@ -89,7 +97,7 @@ export function parseCheckArgs(args: string[]): ParsedCheckArgs {
     }
   }
 
-  return { strict, mode, baseRef, files };
+  return { strict, mode, baseRef, format, files };
 }
 
 /**
@@ -141,6 +149,69 @@ export function formatIssues(issues: DriftIssue[]): string {
       return `[${level}][${issue.kind}] ${loc} (${issue.rule}) - ${issue.message}`;
     })
     .join('\n');
+}
+
+/**
+ * Format drift issues as JSON.
+ */
+export function formatIssuesJson(issues: DriftIssue[]): string {
+  return JSON.stringify({ issueCount: issues.length, issues }, null, 2);
+}
+
+/**
+ * Format drift issues as SARIF 2.1.0 for code scanning integrations.
+ */
+export function formatIssuesSarif(issues: DriftIssue[]): string {
+  const seenRules = new Set<string>();
+  const rules: Array<{ id: string; shortDescription: { text: string } }> = [];
+
+  for (const issue of issues) {
+    if (!seenRules.has(issue.rule)) {
+      seenRules.add(issue.rule);
+      rules.push({
+        id: issue.rule,
+        shortDescription: { text: issue.rule },
+      });
+    }
+  }
+
+  const results = issues.map((issue) => ({
+    ruleId: issue.rule,
+    level: issue.severity === 'warn' ? 'warning' : 'error',
+    message: { text: issue.message },
+    locations: [
+      {
+        physicalLocation: {
+          artifactLocation: { uri: issue.file },
+          ...(issue.line !== undefined ? { region: { startLine: issue.line } } : {}),
+        },
+      },
+    ],
+    properties: {
+      kind: issue.kind,
+      source: issue.source,
+    },
+  }));
+
+  return JSON.stringify(
+    {
+      $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+      version: '2.1.0',
+      runs: [
+        {
+          tool: {
+            driver: {
+              name: 'anchor',
+              rules,
+            },
+          },
+          results,
+        },
+      ],
+    },
+    null,
+    2,
+  );
 }
 
 export interface ParsedDiscoverArgs {

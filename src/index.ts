@@ -4,6 +4,8 @@ import { renderPixelAnchor } from './banner.js';
 import {
   formatDiscoveryReport,
   formatIssues,
+  formatIssuesJson,
+  formatIssuesSarif,
   initRepo,
   parseCheckArgs,
   parseDiscoverArgs,
@@ -45,7 +47,7 @@ async function main(): Promise<void> {
   if (command === 'check') {
     if (args.includes('--help') || args.includes('-h')) {
       console.log(
-        `Usage:\n  anchor check [--strict] [--staged | --diff [ref]] [files...]\n\nCheck files for drift against active Terms, Decisions, and Invariants.`,
+        `Usage:\n  anchor check [--strict] [--json | --sarif] [--staged | --diff [ref]] [files...]\n\nCheck files for drift against active Terms, Decisions, and Invariants.`,
       );
       return;
     }
@@ -54,14 +56,20 @@ async function main(): Promise<void> {
       mode: parsed.mode,
       baseRef: parsed.baseRef,
     });
-    console.log(formatIssues(issues));
+    const output =
+      parsed.format === 'json'
+        ? formatIssuesJson(issues)
+        : parsed.format === 'sarif'
+          ? formatIssuesSarif(issues)
+          : formatIssues(issues);
+    console.log(output);
     process.exitCode = shouldFailCheck(issues, parsed.strict) ? 1 : 0;
     return;
   }
 
   if (command === '--help' || command === '-h') {
     console.log(
-      `anchor - Prevent AI coding agent context and decision drift\n\nUsage:\n  anchor           Start the MCP server over stdio\n  anchor mcp       Start the MCP server over stdio\n  anchor init      Scaffold GLOSSARY.md, docs/adr/, and .anchor/invariants.md\n  anchor discover [--json] [--max-files N]  Scan repo for suggested Terms, Decisions, and Invariants\n  anchor check [--strict] [--staged | --diff [ref]] [files...]  Check files for drift`,
+      `anchor - Prevent AI coding agent context and decision drift\n\nUsage:\n  anchor           Start the MCP server over stdio\n  anchor mcp       Start the MCP server over stdio\n  anchor init      Scaffold GLOSSARY.md, docs/adr/, and .anchor/invariants.md\n  anchor discover [--json] [--max-files N]  Scan repo for suggested Terms, Decisions, and Invariants\n  anchor check [--strict] [--json | --sarif] [--staged | --diff [ref]] [files...]  Check files for drift`,
     );
     return;
   }

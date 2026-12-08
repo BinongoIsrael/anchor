@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { runCheck } from './cli.js';
+import { runCheck, runDiscover } from './cli.js';
 import { assessAnchorSetup } from './discover.js';
 import { loadAnchor, queryAnchor } from './indexer.js';
 
@@ -117,6 +117,40 @@ export function createAnchorServer(defaultRoot = process.cwd()): McpServer {
               text: JSON.stringify({ issueCount: issues.length, issues }, null, 2),
             },
           ],
+        };
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'discover_signals',
+    {
+      title: 'Discover Signals',
+      description:
+        'Scan the repository for naming collisions, invariant candidates, and architectural decision prompts.',
+      inputSchema: {
+        rootDir: z
+          .string()
+          .optional()
+          .describe('Repository root directory (defaults to current working directory).'),
+        maxFiles: z
+          .number()
+          .int()
+          .positive()
+          .default(200)
+          .describe('Maximum number of source files to scan (defaults to 200).'),
+      },
+    },
+    async ({ rootDir, maxFiles }) => {
+      try {
+        const root = rootDir ?? defaultRoot;
+        assertRootExists(root);
+        const report = await runDiscover(root, { maxFiles });
+
+        return {
+          content: [{ type: 'text', text: JSON.stringify(report, null, 2) }],
         };
       } catch (err) {
         return errorResult(err);

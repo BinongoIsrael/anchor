@@ -221,4 +221,73 @@ describe('checkDrift', () => {
     const index = await loadAnchor(root);
     await expect(checkDrift(root, index, ['src/app.ts'])).rejects.toThrow(/nested-quantifier/i);
   });
+
+  it('reports all unsuppressed violations across multiple lines in a single file', async () => {
+    mkdirSync(join(root, '.anchor'), { recursive: true });
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(
+      join(root, '.anchor', 'invariants.md'),
+      `## No console.log\n- **paths**: \`src/**\`\n- **forbid**: \`/console\\.log\\(/\`\n- **reason**: Use logger.\n`,
+    );
+    writeFileSync(
+      join(root, 'GLOSSARY.md'),
+      `# App\n\n**Workspace**:\nTenant container.\n_Avoid_: Org\n`,
+    );
+    writeFileSync(
+      join(root, 'src', 'multi.ts'),
+      [
+        `console.log('line 1');`,
+        `console.log('ignored'); // anchor-ignore`,
+        `console.log('line 3');`,
+        `export const orgOne = 1;`,
+        `export const orgTwo = 2;`,
+      ].join('\n'),
+    );
+
+    const index = await loadAnchor(root);
+    const issues = await checkDrift(root, index, ['src/multi.ts']);
+
+    const forbidLines = issues.filter((i) => i.kind === 'forbidden-pattern').map((i) => i.line);
+    const termLines = issues.filter((i) => i.kind === 'avoided-term').map((i) => i.line);
+    expect(forbidLines).toEqual([1, 3]);
+    expect(termLines).toEqual([4, 5]);
+  });
+
+  it('supports bare and rule-targeted anchor-ignore-file suppressions for require rules', async () => {
+    mkdirSync(join(root, '.anchor'), { recursive: true });
+    mkdirSync(join(root, 'src', 'api'), { recursive: true });
+    writeFileSync(
+      join(root, '.anchor', 'invariants.md'),
+      [
+        `## Validate API`,
+        `- **paths**: \`src/api/**\``,
+        `- **require**: \`z.object(\``,
+        `- **reason**: Validate inputs.`,
+        ``,
+        `## Auth Check`,
+        `- **paths**: \`src/api/**\``,
+        `- **require**: \`requireAuth(\``,
+        `- **reason**: Require auth.`,
+      ].join('\n'),
+    );
+
+    writeFileSync(
+      join(root, 'src', 'api', 'health.ts'),
+      `// anchor-ignore-file\nexport const health = () => 'ok';\n`,
+    );
+    writeFileSync(
+      join(root, 'src', 'api', 'webhook.ts'),
+      `// anchor-ignore-file: Auth Check\nexport const webhook = () => 'ok';\n`,
+    );
+
+    const index = await loadAnchor(root);
+    const issues = await checkDrift(root, index, ['src/api/health.ts', 'src/api/webhook.ts']);
+
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({
+      kind: 'missing-required-pattern',
+      file: 'src/api/webhook.ts',
+      rule: 'Validate API',
+    });
+  });
 });
