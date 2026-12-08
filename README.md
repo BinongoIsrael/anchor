@@ -2,7 +2,7 @@
   <img src="assets/anchor-pixel.svg" alt="Anchor" width="112" height="112" />
 </p>
 
-# âš“ Anchor â€” Context & Drift Guardrail Engine for AI Coding Agents
+# ⚓ Anchor — Context & Drift Guardrail Engine for AI Coding Agents
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.0-3178C6?style=flat&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20-339933?style=flat&logo=node.js&logoColor=white)](https://nodejs.org/)
@@ -18,22 +18,22 @@ Powered by a zero-dependency **Markdown indexer** and deterministic **Drift Chec
 
 ---
 
-## ðŸŽ¯ Why It Exists
+## 🎯 Why It Exists
 
 AI coding agents forget project conventions, invent conflicting domain terms, and violate architectural decisions between sessions. Instead of re-explaining your rules or bloating prompts with every doc in your repo, Anchor indexes your repo's plain Markdown files and enforces a two-step **Pre-Flight + Drift Check** loop.
 
-## ðŸ§© Core Design
+## 🧩 Core Design
 
-- **Single Source of Truth**: Plain Markdown in your repo (`GLOSSARY.md`, `docs/adr/*.md`, `.anchor/invariants.md`)â€”git-friendly and human-editable.
+- **Single Source of Truth**: Plain Markdown in your repo (`GLOSSARY.md`, `docs/adr/*.md`, `.anchor/invariants.md`)—git-friendly and human-editable.
 - **Three Core Building Blocks**:
-  1. **Term** (`GLOSSARY.md`) â€” what things are called (and what synonyms to avoid).
-  2. **Decision** (`docs/adr/*.md`) â€” why a hard-to-reverse choice was made.
-  3. **Invariant** (`.anchor/invariants.md`) â€” a checkable rule stating what must always or never be true.
+  1. **Term** (`GLOSSARY.md`) — what things are called (and what synonyms to avoid).
+  2. **Decision** (`docs/adr/*.md`) — why a hard-to-reverse choice was made.
+  3. **Invariant** (`.anchor/invariants.md`) — a checkable rule stating what must always or never be true.
 - **Active Two-Step Loop** (driven by `SKILL.md` + MCP):
   1. **Pre-Flight**: Before editing files, the agent calls `get_context(paths)` to pull only the Terms, Decisions, and Invariants relevant to those paths.
   2. **Drift Check**: Before finishing, the agent calls `check_drift(files)` to surface any violated Invariants or avoided Terms.
 
-## ðŸš€ Setup
+## 🚀 Setup
 
 ### 1. Run via `npx` or Build & Link Locally
 ```bash
@@ -71,7 +71,7 @@ In repositories containing `GLOSSARY.md`, `docs/adr/`, or `.anchor/invariants.md
 2. Before finishing, call Anchor's `check_drift` MCP tool with the changed files and fix any reported issues.
 ```
 
-## ðŸ—ºï¸ Architecture & Roadmap
+## 🗺️ Architecture & Roadmap
 
 1. **Markdown Indexer** (`src/indexer.ts`): Parses `GLOSSARY.md`, `docs/adr/*.md`, and `.anchor/invariants.md` (with optional `paths:` / `scope:` glob tags) into an in-RAM index.
 2. **Drift Engine** (`src/drift.ts`): Deterministic regex and camelCase-aware token checks with binary/path safety.
