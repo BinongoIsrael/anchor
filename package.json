@@ -5,7 +5,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/BinongoIsrael/anchor.git"
+    "url": "git+https://github.com/portside-tools/anchor.git"
   },
   "type": "module",
   "bin": {
