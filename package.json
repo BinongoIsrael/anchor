@@ -1,6 +1,6 @@
 {
   "name": "@saksia/anchor",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "MCP Server and Skill bundle that prevents AI coding agent context and decision drift.",
   "license": "MIT",
   "repository": {

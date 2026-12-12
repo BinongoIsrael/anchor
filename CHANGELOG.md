@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.1] - 2026-12-12
+
+### Features
+
+- implement v0.3.1 issues (#10-#16) (#18)
+
+### Bug Fixes
+
+- **changelog:** replace avoided term 'memory' in CHANGELOG.md (#7)
+- apply 0.3.x fixes, backfill changelog, and use CHANGELOG.md in release workflow
+
+### Performance Optimizations
+
+- **mcp:** return compact minified JSON responses (#9)
+
 ## [0.3.0] - 2026-12-08
 
 ### Features
@@ -57,3 +72,5 @@ All notable changes to this project will be documented in this file.
 ### Bug Fixes
 
 - Hardened Markdown parsers, binary/path safety checks, MCP `isError` responses, camelCase-aware token matching, and unit test coverage across `tests/indexer.test.ts`, `tests/drift.test.ts`, and `tests/cli.test.ts`.
+
+[0.3.1]: https://github.com/portside-tools/anchor/compare/v0.3.0...v0.3.1
