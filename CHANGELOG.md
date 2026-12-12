@@ -47,7 +47,7 @@ All notable changes to this project will be documented in this file.
 ### Features
 
 - **Zero-Dependency Markdown Indexer (`src/indexer.ts`)**:
-  - Parses `GLOSSARY.md` (Terms and `_Avoid_` synonyms), `docs/adr/*.md` (Decisions), and `.anchor/invariants.md` (Invariants with optional `paths:` / `scope:` glob tags) into an in-memory index.
+  - Parses `GLOSSARY.md` (Terms and `_Avoid_` synonyms), `docs/adr/*.md` (Decisions), and `.anchor/invariants.md` (Invariants with optional `paths:` / `scope:` glob tags) into an in-process index.
 - **Deterministic Drift Check Engine (`src/drift.ts`)**:
   - Checks target or repository files against active Invariants and avoided Glossary terms with camelCase-aware token matching (`splitIdentifierWords`) and binary/lockfile exclusions.
 - **Stdio MCP Server, CLI & Agent Skill**:
