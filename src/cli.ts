@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   discoverRepoSignals,
   formatDiscoveryReport,
@@ -42,6 +42,39 @@ export async function initRepo(rootDir: string): Promise<string[]> {
   return created;
 }
 
+export interface ParsedInitArgs {
+  rootDir?: string;
+}
+
+/**
+ * Parse CLI arguments for `anchor init`.
+ */
+export function parseInitArgs(args: string[]): ParsedInitArgs {
+  let rootDir: string | undefined;
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--dir') {
+      const next = args[i + 1];
+      if (!next || next.startsWith('-')) {
+        throw new Error('Missing value for --dir.');
+      }
+      rootDir = next;
+      i += 1;
+    } else if (arg.startsWith('--dir=')) {
+      const raw = arg.slice('--dir='.length).trim();
+      if (!raw) {
+        throw new Error('Missing value for --dir.');
+      }
+      rootDir = raw;
+    } else {
+      throw new Error(`Unknown init option: ${arg}`);
+    }
+  }
+
+  return { rootDir };
+}
+
 export interface CheckOptions {
   mode?: CheckMode;
   baseRef?: string;
@@ -50,6 +83,7 @@ export interface CheckOptions {
 export type CheckOutputFormat = 'text' | 'json' | 'sarif';
 
 export interface ParsedCheckArgs {
+  rootDir?: string;
   strict: boolean;
   mode: CheckMode;
   baseRef?: string;
@@ -60,7 +94,8 @@ export interface ParsedCheckArgs {
 /**
  * Parse CLI arguments for `anchor check`.
  */
-export function parseCheckArgs(args: string[]): ParsedCheckArgs {
+export function parseCheckArgs(args: string[], rootDir = process.cwd()): ParsedCheckArgs {
+  let targetRootDir: string | undefined;
   let strict = false;
   let mode: CheckMode = 'all';
   let baseRef: string | undefined;
@@ -69,7 +104,20 @@ export function parseCheckArgs(args: string[]): ParsedCheckArgs {
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === '--strict') {
+    if (arg === '--dir') {
+      const next = args[i + 1];
+      if (!next || next.startsWith('-')) {
+        throw new Error('Missing value for --dir.');
+      }
+      targetRootDir = next;
+      i += 1;
+    } else if (arg.startsWith('--dir=')) {
+      const raw = arg.slice('--dir='.length).trim();
+      if (!raw) {
+        throw new Error('Missing value for --dir.');
+      }
+      targetRootDir = raw;
+    } else if (arg === '--strict') {
       strict = true;
     } else if (arg === '--json') {
       format = 'json';
@@ -80,7 +128,13 @@ export function parseCheckArgs(args: string[]): ParsedCheckArgs {
     } else if (arg === '--diff') {
       mode = 'diff';
       const next = args[i + 1];
-      if (next && !next.startsWith('-')) {
+      const effectiveRoot = targetRootDir ?? rootDir;
+      if (
+        next &&
+        !next.startsWith('-') &&
+        !existsSync(next) &&
+        !existsSync(resolve(effectiveRoot, next))
+      ) {
         baseRef = next;
         i += 1;
       }
@@ -97,7 +151,7 @@ export function parseCheckArgs(args: string[]): ParsedCheckArgs {
     }
   }
 
-  return { strict, mode, baseRef, format, files };
+  return { rootDir: targetRootDir, strict, mode, baseRef, format, files };
 }
 
 /**
@@ -215,6 +269,7 @@ export function formatIssuesSarif(issues: DriftIssue[]): string {
 }
 
 export interface ParsedDiscoverArgs {
+  rootDir?: string;
   format: 'text' | 'json';
   maxFiles?: number;
 }
@@ -223,12 +278,26 @@ export interface ParsedDiscoverArgs {
  * Parse CLI arguments for `anchor discover`.
  */
 export function parseDiscoverArgs(args: string[]): ParsedDiscoverArgs {
+  let rootDir: string | undefined;
   let format: 'text' | 'json' = 'text';
   let maxFiles: number | undefined;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === '--json') {
+    if (arg === '--dir') {
+      const next = args[i + 1];
+      if (!next || next.startsWith('-')) {
+        throw new Error('Missing value for --dir.');
+      }
+      rootDir = next;
+      i += 1;
+    } else if (arg.startsWith('--dir=')) {
+      const raw = arg.slice('--dir='.length).trim();
+      if (!raw) {
+        throw new Error('Missing value for --dir.');
+      }
+      rootDir = raw;
+    } else if (arg === '--json') {
       format = 'json';
     } else if (arg === '--max-files') {
       const next = args[i + 1];
@@ -253,7 +322,7 @@ export function parseDiscoverArgs(args: string[]): ParsedDiscoverArgs {
     }
   }
 
-  return { format, maxFiles };
+  return { rootDir, format, maxFiles };
 }
 
 /**

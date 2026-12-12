@@ -7,7 +7,7 @@ import { runCheck, runDiscover } from './cli.js';
 import { assessAnchorSetup } from './discover.js';
 import { loadAnchor, queryAnchor } from './indexer.js';
 
-function readPackageVersion(): string {
+export function readPackageVersion(): string {
   try {
     const pkgPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
     const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { version?: string };

@@ -161,7 +161,11 @@ function matchesSuppressionDirective(
   if (!match) return false;
   if (!match[1]) return true;
 
-  const cleaned = match[1].replace(/\s*(?:\*\/|-->)\s*$/, '').trim();
+  const cleaned = match[1]
+    .replace(/\s*(?:\*\/|-->)\s*$/, '')
+    .replace(/\s+(?:--|#|\/\/).*$/, '')
+    .replace(/\s*\([^)]*\)/g, '')
+    .trim();
   if (!cleaned) return true;
 
   const targets = cleaned
@@ -232,18 +236,24 @@ export function isBinaryBuffer(buf: Buffer): boolean {
 /**
  * Recursively list repository files, ignoring build, dependency, and binary files.
  */
-export async function discoverRepoFiles(rootDir: string, currentDir = rootDir): Promise<string[]> {
-  if (!existsSync(currentDir)) return [];
-  const entries = await readdir(currentDir, { withFileTypes: true });
+export async function discoverRepoFiles(rootDir: string, currentDir?: string): Promise<string[]> {
+  const resolvedRoot = resolve(rootDir);
+  if (!existsSync(resolvedRoot)) return [];
+  const realRoot = realpathSync(resolvedRoot);
+  const scanDir = currentDir ? resolve(currentDir) : realRoot;
+  if (!existsSync(scanDir)) return [];
+  const realScanDir = realpathSync(scanDir);
+
+  const entries = await readdir(realScanDir, { withFileTypes: true });
   const files: string[] = [];
 
   for (const entry of entries) {
     if (IGNORED_DIRS.has(entry.name) || IGNORED_FILES.has(entry.name)) continue;
-    const full = join(currentDir, entry.name);
+    const full = join(realScanDir, entry.name);
     if (entry.isDirectory()) {
-      files.push(...(await discoverRepoFiles(rootDir, full)));
+      files.push(...(await discoverRepoFiles(realRoot, full)));
     } else if (entry.isFile() && !BINARY_EXTENSIONS.has(extname(entry.name).toLowerCase())) {
-      files.push(toPosix(relative(rootDir, full)));
+      files.push(toPosix(relative(realRoot, full)));
     }
   }
 
