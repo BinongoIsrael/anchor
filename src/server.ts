@@ -71,7 +71,7 @@ export function createAnchorServer(defaultRoot = process.cwd()): McpServer {
           : filtered;
 
         return {
-          content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+          content: [{ type: 'text', text: JSON.stringify(payload) }],
         };
       } catch (err) {
         return errorResult(err);
@@ -114,7 +114,7 @@ export function createAnchorServer(defaultRoot = process.cwd()): McpServer {
           content: [
             {
               type: 'text',
-              text: JSON.stringify({ issueCount: issues.length, issues }, null, 2),
+              text: JSON.stringify({ issueCount: issues.length, issues }),
             },
           ],
         };
@@ -150,7 +150,7 @@ export function createAnchorServer(defaultRoot = process.cwd()): McpServer {
         const report = await runDiscover(root, { maxFiles });
 
         return {
-          content: [{ type: 'text', text: JSON.stringify(report, null, 2) }],
+          content: [{ type: 'text', text: JSON.stringify(report) }],
         };
       } catch (err) {
         return errorResult(err);
