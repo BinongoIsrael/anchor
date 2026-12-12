@@ -7,7 +7,7 @@ import {
   STARTER_GLOSSARY,
   STARTER_INVARIANTS,
 } from './discover.js';
-import { checkDrift, checkStaleScopes, discoverRepoFiles } from './drift.js';
+import { checkDrift, checkStaleScopes, discoverRepoFiles, isAnchorDefinitionFile } from './drift.js';
 import { getGitChangedFiles, type CheckMode } from './git.js';
 import { loadAnchor } from './indexer.js';
 import type { DiscoverOptions, DiscoveryReport, DriftIssue } from './types.js';
@@ -171,7 +171,9 @@ export async function runCheck(
   if (mode === 'staged' || mode === 'diff') {
     const changed = await getGitChangedFiles(rootDir, mode, options.baseRef);
     if (changed.length === 0) return [];
-    return checkDrift(rootDir, index, changed);
+    if (!changed.some((file) => isAnchorDefinitionFile(file))) {
+      return checkDrift(rootDir, index, changed);
+    }
   }
 
   const repoFiles = await discoverRepoFiles(rootDir);

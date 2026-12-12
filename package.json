@@ -8,13 +8,17 @@
     "url": "git+https://github.com/portside-tools/anchor.git"
   },
   "type": "module",
+  "exports": {
+    ".": "./dist/index.js"
+  },
   "bin": {
     "anchor": "./dist/index.js"
   },
   "files": [
     "dist",
     "skills",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsc",

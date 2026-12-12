@@ -117,6 +117,41 @@ describe('CLI helpers & MCP server', () => {
     });
     expect(errRes.isError).toBe(true);
 
+    // Reject multi-repo container directories lacking repo root markers
+    const containerDir = mkdtempSync(join(tmpdir(), 'anchor-container-'));
+    try {
+      mkdirSync(join(containerDir, 'repo-a', '.git'), { recursive: true });
+      const containerContextRes = await client.callTool({
+        name: 'get_context',
+        arguments: { rootDir: containerDir },
+      });
+      expect(containerContextRes.isError).toBe(true);
+      const containerDriftRes = await client.callTool({
+        name: 'check_drift',
+        arguments: { rootDir: containerDir },
+      });
+      expect(containerDriftRes.isError).toBe(true);
+      const containerDiscoverRes = await client.callTool({
+        name: 'discover_signals',
+        arguments: { rootDir: containerDir },
+      });
+      expect(containerDiscoverRes.isError).toBe(true);
+    } finally {
+      rmSync(containerDir, { recursive: true, force: true });
+    }
+
+    // Support maxItems and summaryOnly when paths is empty
+    const cappedRes = await client.callTool({
+      name: 'get_context',
+      arguments: { paths: [], maxItems: 1, summaryOnly: true },
+    });
+    const cappedJson = JSON.parse(
+      (cappedRes.content as Array<{ type: string; text: string }>)[0].text,
+    );
+    expect(cappedJson.summaryOnly).toBe(true);
+    expect(cappedJson.terms).toHaveLength(1);
+    expect(cappedJson.terms[0].definition).toBeUndefined();
+
     await client.close();
   });
 

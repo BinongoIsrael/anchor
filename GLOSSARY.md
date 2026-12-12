@@ -1,3 +1,6 @@
+---
+paths: src/**
+---
 # Anchor
 
 Anchor keeps AI coding agents aligned with a repository's domain language, architectural decisions, and code invariants across sessions.

@@ -109,4 +109,34 @@ describe('git-aware Drift Check', () => {
 
     await client.close();
   });
+
+  it('expands --staged and --diff to a full repo check when Anchor definition files change', async () => {
+    git(root, 'init');
+    git(root, 'config', 'user.email', 'test@example.com');
+    git(root, 'config', 'user.name', 'Test User');
+
+    mkdirSync(join(root, '.anchor'), { recursive: true });
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(
+      join(root, '.anchor', 'invariants.md'),
+      `## No console.log\n- **paths**: \`src/**\`\n- **forbid**: \`/console\\.log\\(/\`\n- **reason**: Use logger.\n`,
+    );
+    writeFileSync(join(root, 'src', 'existing.ts'), `export const clean = true;\n`);
+    git(root, 'add', '.');
+    git(root, 'commit', '-m', 'initial');
+
+    // Introduce an unstaged/committed violation in existing.ts, then modify only GLOSSARY.md in staged
+    writeFileSync(join(root, 'src', 'existing.ts'), `console.log('drift');\n`);
+    git(root, 'add', 'src/existing.ts');
+    git(root, 'commit', '-m', 'add existing drift');
+
+    writeFileSync(
+      join(root, 'GLOSSARY.md'),
+      `# Glossary\n\n**Anchor**:\nCanonical rules.\n_Avoid_: Memory\n`,
+    );
+    git(root, 'add', 'GLOSSARY.md');
+
+    const stagedIssues = await runCheck(root, [], { mode: 'staged' });
+    expect(stagedIssues.some((i) => i.file === 'src/existing.ts' && i.rule === 'No console.log')).toBe(true);
+  });
 });

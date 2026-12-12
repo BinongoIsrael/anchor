@@ -5,7 +5,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { runCheck, runDiscover } from './cli.js';
 import { assessAnchorSetup } from './discover.js';
-import { loadAnchor, queryAnchor } from './indexer.js';
+import { loadAnchor, queryAnchor, shapeContextResult } from './indexer.js';
 
 export function readPackageVersion(): string {
   try {
@@ -19,9 +19,17 @@ export function readPackageVersion(): string {
 
 const SERVER_VERSION = readPackageVersion();
 
+const REPO_ROOT_MARKERS = ['.git', 'package.json', '.anchor', 'GLOSSARY.md'];
+
 function assertRootExists(rootDir: string): void {
   if (!existsSync(rootDir) || !statSync(rootDir).isDirectory()) {
     throw new Error(`Repository root is not an existing directory: ${rootDir}`);
+  }
+  const hasRepoMarker = REPO_ROOT_MARKERS.some((marker) => existsSync(join(rootDir, marker)));
+  if (!hasRepoMarker) {
+    throw new Error(
+      `Directory "${rootDir}" does not appear to be a repository root (missing .git, package.json, .anchor, or GLOSSARY.md). Pass a specific repository rootDir instead of a multi-repo container directory.`,
+    );
   }
 }
 
@@ -57,18 +65,29 @@ export function createAnchorServer(defaultRoot = process.cwd()): McpServer {
           .string()
           .optional()
           .describe('Repository root directory (defaults to current working directory).'),
+        maxItems: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe('Optional maximum number of items per section when paths is empty.'),
+        summaryOnly: z
+          .boolean()
+          .optional()
+          .describe('When true and paths is empty, return compact item summaries instead of full bodies.'),
       },
     },
-    async ({ paths, rootDir }) => {
+    async ({ paths, rootDir, maxItems, summaryOnly }) => {
       try {
         const root = rootDir ?? defaultRoot;
         assertRootExists(root);
         const index = await loadAnchor(root);
         const filtered = queryAnchor(index, paths);
+        const shaped = shapeContextResult(filtered, paths, { maxItems, summaryOnly });
         const setup = assessAnchorSetup(index);
         const payload = setup.hint
-          ? { ...filtered, bootstrapHint: setup.hint }
-          : filtered;
+          ? { ...shaped, bootstrapHint: setup.hint }
+          : shaped;
 
         return {
           content: [{ type: 'text', text: JSON.stringify(payload) }],
