@@ -120,29 +120,95 @@ function lineContainsCompiledTerm(
   return false;
 }
 
-function compilePattern(raw: string, ruleName: string): RegExp {
+const REGEX_META_CHARS = /[\\^$.*+?()[\]{}|]/;
+
+const ANCHOR_DEFINITION_PATTERNS = [
+  'GLOSSARY.md',
+  '**/GLOSSARY.md',
+  'GLOSSARY-MAP.md',
+  '.anchor/invariants.md',
+  'docs/adr/**',
+  '**/docs/adr/**',
+];
+
+/**
+ * Return true if the given repo-relative path is an Anchor definition file
+ * whose changes can affect files across the entire repository.
+ */
+export function isAnchorDefinitionFile(filePath: string): boolean {
+  const normalized = normalizeRelPath(filePath);
+  return ANCHOR_DEFINITION_PATTERNS.some((pat) => matchesGlob(normalized, pat));
+}
+
+export function compilePattern(raw: string, ruleName: string): RegExp {
   const regexLiteral = raw.match(/^\/(.+)\/([dgimsuvy]*)$/);
   if (regexLiteral) {
     const source = regexLiteral[1];
-    if (source.length > MAX_REGEX_LENGTH) {
-      throw new Error(
-        `Regex "${raw}" in invariant "${ruleName}" exceeds maximum length of ${MAX_REGEX_LENGTH} characters.`,
-      );
-    }
-    if (/([+*}]\s*)[+*{]/.test(source) || /\([^()]*[+*][^()]*\)[+*{]/.test(source)) {
-      throw new Error(
-        `Unsafe nested-quantifier regex "${raw}" in invariant "${ruleName}" rejected to prevent catastrophic backtracking.`,
-      );
-    }
-    try {
-      const flags = regexLiteral[2].replace(/[gy]/g, '');
-      return new RegExp(source, flags);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      throw new Error(`Invalid regex "${raw}" in invariant "${ruleName}": ${msg}`);
+    const rawFlags = regexLiteral[2];
+    const isPlainMultiSegmentPath =
+      rawFlags.length === 0 && source.includes('/') && !REGEX_META_CHARS.test(source);
+
+    if (!isPlainMultiSegmentPath) {
+      if (source.length > MAX_REGEX_LENGTH) {
+        throw new Error(
+          `Regex "${raw}" in invariant "${ruleName}" exceeds maximum length of ${MAX_REGEX_LENGTH} characters.`,
+        );
+      }
+      if (/([+*}]\s*)[+*{]/.test(source) || /\([^()]*[+*][^()]*\)[+*{]/.test(source)) {
+        throw new Error(
+          `Unsafe nested-quantifier regex "${raw}" in invariant "${ruleName}" rejected to prevent catastrophic backtracking.`,
+        );
+      }
+      try {
+        const flags = rawFlags.replace(/[gy]/g, '');
+        return new RegExp(source, flags);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        throw new Error(`Invalid regex "${raw}" in invariant "${ruleName}": ${msg}`);
+      }
     }
   }
   return new RegExp(escapeRegex(raw));
+}
+
+function isMultilinePattern(regex: RegExp): boolean {
+  return (
+    regex.multiline ||
+    regex.dotAll ||
+    regex.source.includes('\\n') ||
+    regex.source.includes('[\\s\\S]') ||
+    regex.source.includes('[\\S\\s]')
+  );
+}
+
+function countNewlinesBefore(content: string, index: number): number {
+  let count = 0;
+  for (let i = 0; i < index; i++) {
+    if (content.charCodeAt(i) === 10) count++;
+  }
+  return count;
+}
+
+function findMultilineMatches(
+  content: string,
+  lines: string[],
+  ruleName: string,
+  regex: RegExp,
+): number[] {
+  if (isFileSuppressed(lines, ruleName)) return [];
+  const flags = regex.flags.includes('g') ? regex.flags : `${regex.flags}g`;
+  const globalRegex = new RegExp(regex.source, flags);
+  const matchedLines = new Set<number>();
+
+  for (const match of content.matchAll(globalRegex)) {
+    if (match.index === undefined) continue;
+    const lineIndex = countNewlinesBefore(content, match.index);
+    if (!isLineSuppressed(lines, lineIndex, ruleName)) {
+      matchedLines.add(lineIndex + 1);
+    }
+  }
+
+  return [...matchedLines];
 }
 
 function matchesSuppressionDirective(
@@ -305,7 +371,9 @@ export async function checkDrift(
       if (!inv.paths.some((pat) => matchesGlob(file, pat))) continue;
 
       for (const { raw, regex } of forbid) {
-        const matchedLines = findUnsuppressedLines(lines, inv.name, (l) => regex.test(l));
+        const matchedLines = isMultilinePattern(regex)
+          ? findMultilineMatches(content, lines, inv.name, regex)
+          : findUnsuppressedLines(lines, inv.name, (l) => regex.test(l));
         for (const line of matchedLines) {
           issues.push({
             kind: 'forbidden-pattern',

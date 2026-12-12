@@ -391,3 +391,79 @@ export function queryAnchor(
     invariants: index.invariants.filter((i) => matchesAnyGlob(targetPaths, i.paths)),
   };
 }
+
+export interface ContextBudgetOptions {
+  maxItems?: number;
+  summaryOnly?: boolean;
+}
+
+export interface CompactContextResult {
+  summaryOnly?: true;
+  truncated?: true;
+  totalCounts?: {
+    terms: number;
+    decisions: number;
+    invariants: number;
+  };
+  terms: AnchorIndex['terms'] | Array<{ name: string; paths: string[]; source: string }>;
+  decisions: AnchorIndex['decisions'] | Array<{ id: string; title: string; status: string; paths: string[]; source: string }>;
+  invariants: AnchorIndex['invariants'] | Array<{ name: string; severity: 'error' | 'warn'; paths: string[]; source: string }>;
+}
+
+/**
+ * Apply optional maxItems and summaryOnly shaping when paths is empty.
+ */
+export function shapeContextResult(
+  index: AnchorIndex,
+  paths: string[],
+  options: ContextBudgetOptions = {},
+): AnchorIndex | CompactContextResult {
+  if (paths.length > 0 || (options.maxItems === undefined && !options.summaryOnly)) {
+    return index;
+  }
+
+  const totalCounts = {
+    terms: index.terms.length,
+    decisions: index.decisions.length,
+    invariants: index.invariants.length,
+  };
+
+  const limit = options.maxItems;
+  const terms = limit !== undefined ? index.terms.slice(0, limit) : index.terms;
+  const decisions = limit !== undefined ? index.decisions.slice(0, limit) : index.decisions;
+  const invariants = limit !== undefined ? index.invariants.slice(0, limit) : index.invariants;
+
+  const truncated =
+    limit !== undefined &&
+    (terms.length < totalCounts.terms ||
+      decisions.length < totalCounts.decisions ||
+      invariants.length < totalCounts.invariants);
+
+  if (options.summaryOnly) {
+    return {
+      summaryOnly: true,
+      ...(truncated ? { truncated: true, totalCounts } : { totalCounts }),
+      terms: terms.map((t) => ({ name: t.name, paths: t.paths, source: t.source })),
+      decisions: decisions.map((d) => ({
+        id: d.id,
+        title: d.title,
+        status: d.status,
+        paths: d.paths,
+        source: d.source,
+      })),
+      invariants: invariants.map((i) => ({
+        name: i.name,
+        severity: i.severity,
+        paths: i.paths,
+        source: i.source,
+      })),
+    };
+  }
+
+  return {
+    ...(truncated ? { truncated: true, totalCounts } : {}),
+    terms,
+    decisions,
+    invariants,
+  };
+}

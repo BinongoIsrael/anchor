@@ -290,4 +290,94 @@ describe('checkDrift', () => {
       rule: 'Validate API',
     });
   });
+
+  it('treats plain multi-segment /path/ patterns as literals while keeping regexes with metacharacters or flags', async () => {
+    mkdirSync(join(root, '.anchor'), { recursive: true });
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(
+      join(root, '.anchor', 'invariants.md'),
+      [
+        `## No legacy route`,
+        `- **paths**: \`src/**\``,
+        `- **forbid**: \`/api/v1/users/\``,
+        `- **reason**: Use v2 route.`,
+        ``,
+        `## Case-insensitive route`,
+        `- **paths**: \`src/**\``,
+        `- **forbid**: \`/api/v0/users/i\``,
+        `- **reason**: Use v2 route.`,
+        ``,
+        `## Regex route`,
+        `- **paths**: \`src/**\``,
+        `- **forbid**: \`/api\\/v[0-9]+\\/legacy/\``,
+        `- **reason**: Use v2 route.`,
+      ].join('\n'),
+    );
+    writeFileSync(
+      join(root, 'src', 'routes.ts'),
+      [
+        `const withoutTrailingSlash = 'api/v1/users';`,
+        `const withTrailingSlash = '/api/v1/users/';`,
+        `const caseInsensitive = 'API/V0/USERS';`,
+        `const regexMatch = 'api/v9/legacy';`,
+      ].join('\n'),
+    );
+
+    const index = await loadAnchor(root);
+    const issues = await checkDrift(root, index, ['src/routes.ts']);
+
+    expect(issues).toHaveLength(3);
+    expect(issues.map((i) => ({ rule: i.rule, line: i.line }))).toEqual([
+      { rule: 'No legacy route', line: 2 },
+      { rule: 'Case-insensitive route', line: 3 },
+      { rule: 'Regex route', line: 4 },
+    ]);
+  });
+
+  it('supports multiline forbid regexes with line-number mapping and suppressions', async () => {
+    mkdirSync(join(root, '.anchor'), { recursive: true });
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(
+      join(root, '.anchor', 'invariants.md'),
+      [
+        `## No empty catch`,
+        `- **paths**: \`src/**\``,
+        `- **forbid**: \`/catch\\s*\\([^)]*\\)\\s*\\{\\s*\\}/s\``,
+        `- **reason**: Handle or log caught errors.`,
+        ``,
+        `## No multi-line eval`,
+        `- **paths**: \`src/**\``,
+        `- **forbid**: \`/eval\\([\\s\\S]*?\\)/m\``,
+        `- **reason**: Never call eval.`,
+      ].join('\n'),
+    );
+    writeFileSync(
+      join(root, 'src', 'handlers.ts'),
+      [
+        `export function ok() {`,
+        `  try { doWork(); } catch (err) {`,
+        `  }`,
+        `}`,
+        `// anchor-ignore-next-line: No empty catch`,
+        `try { doWork(); } catch (err) {`,
+        `}`,
+        `eval(`,
+        `  '1 + 1'`,
+        `);`,
+      ].join('\n'),
+    );
+
+    const index = await loadAnchor(root);
+    const issues = await checkDrift(root, index, ['src/handlers.ts']);
+
+    expect(issues).toHaveLength(2);
+    expect(issues[0]).toMatchObject({
+      rule: 'No empty catch',
+      line: 2,
+    });
+    expect(issues[1]).toMatchObject({
+      rule: 'No multi-line eval',
+      line: 8,
+    });
+  });
 });
